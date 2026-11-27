@@ -21,7 +21,8 @@ function escapeHtml(str) {
 
 window.ZGestorApp = {
   state: {
-    currentTab: 'dashboard',
+    currentTab: 'hub',
+    filtroHubSetorBase: 'TODOS',
     competencia: '10/2026', // Competência 10/2026 -> Entrega e Vencimento em 11/2026
     calendarioCompetenciaAberto: false,
     anoCalendarioHeader: 2026,
@@ -346,8 +347,15 @@ window.ZGestorApp = {
     // Se o perfil for "Cliente" ou estiver em Modo Simulação:
     // 1. Redireciona exclusivamente para o Portal do Cliente
     // 2. Oculta COMPLETAMENTE o menu lateral interno do escritório
+    // No Hub Central ('hub'), o menu lateral também fica oculto para tela cheia limpa.
+    const isHubScreen = this.state.currentTab === 'hub' && !isCliente && !isSimulacao;
     if (isCliente || isSimulacao) {
       this.state.currentTab = 'central_cliente';
+      if (sidebar) {
+        sidebar.hidden = true;
+        sidebar.classList.add('hidden');
+      }
+    } else if (isHubScreen) {
       if (sidebar) {
         sidebar.hidden = true;
         sidebar.classList.add('hidden');
@@ -413,11 +421,11 @@ window.ZGestorApp = {
 
       // Roteamento pós-login:
       // Se for Cliente: redireciona diretamente e exclusivamente para o Portal do Cliente
-      // Se for Escritório (Admin/Colaborador): redireciona para a Visão Geral (dashboard)
+      // Se for Escritório (Admin/Colaborador): abre o Hub Central de Informações & Sistemas
       if (user.cargo === 'CLIENTE') {
         this.state.currentTab = 'central_cliente';
       } else {
-        this.state.currentTab = 'dashboard';
+        this.state.currentTab = 'hub';
       }
 
       this.renderAll();
@@ -1164,6 +1172,7 @@ window.ZGestorApp = {
       {
         titulo: 'PRINCIPAL',
         itens: [
+          { id: 'hub', label: 'Central Zioto Hub', icon: 'layout-grid', badge: 'Hub', badgeCls: 'bg-amber-400 text-slate-950 font-black' },
           { id: 'dashboard', label: 'Visão Geral', icon: 'layout-dashboard', badge: null },
           { id: 'inteligencia_ia', label: 'Assistente IA & Análises', icon: 'sparkles', badge: 'Novo' },
           { id: 'tarefas', label: 'Tarefas & Fechamentos', icon: 'check-square', badge: null }
@@ -1370,6 +1379,72 @@ window.ZGestorApp = {
       return;
     }
 
+    // =========================================================================
+    // BARRA SUPERIOR LIMPA EXCLUSIVA DO HUB CENTRAL (PÓS-LOGIN)
+    // =========================================================================
+    if (this.state.currentTab === 'hub') {
+      const esc = db.getEscritorioConfig();
+      const iniciais = (user.avatar_iniciais || (user.nome || 'US').split(' ').map(n => n[0]).slice(0, 2).join('')).toUpperCase();
+      hdr.innerHTML = `
+        <div class="max-w-[1440px] mx-auto px-2 sm:px-4 flex items-center justify-between gap-3 w-full">
+          <div class="flex items-center gap-3">
+            <div class="w-10 h-10 rounded-xl bg-[#012147] border border-slate-800 p-1.5 flex items-center justify-center shadow-sm shrink-0">
+              <img src="${esc.logo_data_url || './assets/logo-contabil.svg'}" alt="Zioto" class="w-full h-full object-contain" onerror="this.style.display='none'" />
+            </div>
+            <div class="leading-tight">
+              <div class="flex items-center gap-2">
+                <span class="font-black tracking-tight text-base text-[#012147]">${escapeHtml((esc.marca_titulo || 'ZIOTO').toLowerCase())}</span>
+                <span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-extrabold uppercase tracking-wider">Hub Central</span>
+              </div>
+              <span class="text-[10.5px] font-semibold text-slate-400">${escapeHtml(esc.razao_social || 'Zioto Contabilidade')}</span>
+            </div>
+          </div>
+
+          <div class="flex items-center gap-2 sm:gap-3">
+            <button
+              type="button"
+              onclick="ZGestorApp.navigate('dashboard')"
+              class="px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
+              title="Entrar diretamente na Visão Geral do ZGestor">
+              <i data-lucide="home" class="w-4 h-4 text-amber-600"></i>
+              <span class="hidden sm:inline">Dashboard Gestão</span>
+            </button>
+
+            <button
+              type="button"
+              onclick="ZGestorApp.ciclarEscalaVisualizacao()"
+              class="hidden md:inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 transition cursor-pointer"
+              title="Ajustar escala da tela (Auto / 100% / 90% / 82%)">
+              <i data-lucide="monitor" class="w-3.5 h-3.5 text-slate-600"></i>
+              <span>Tela: ${this.obterRotuloEscalaVisualizacao()}</span>
+            </button>
+
+            <div class="flex items-center gap-2 bg-slate-50 border border-slate-200 px-2.5 py-1 rounded-full">
+              <div class="w-8 h-8 rounded-full bg-[#012147] text-amber-400 font-black text-xs flex items-center justify-center border-2 border-amber-400/70">
+                ${iniciais}
+              </div>
+              <div class="hidden sm:flex flex-col text-left pr-1">
+                <span class="text-xs font-bold text-slate-800 leading-tight max-w-[150px] truncate">${escapeHtml(user.nome || 'Usuário')}</span>
+                <span class="text-[10px] font-semibold text-slate-500 leading-tight">${user.cargo === 'ADMIN' ? 'Administrador' : `Setor ${escapeHtml(user.departamento || 'Geral')}`}</span>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onclick="ZGestorApp.logout()"
+              class="p-2 sm:px-3 sm:py-1.5 rounded-xl bg-slate-100 hover:bg-rose-50 text-slate-700 hover:text-rose-700 border border-slate-200 text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
+              title="Encerrar sessão">
+              <i data-lucide="log-out" class="w-3.5 h-3.5 text-rose-600"></i>
+              <span class="hidden sm:inline">Sair</span>
+            </button>
+          </div>
+        </div>
+      `;
+      if (window.lucide) window.lucide.createIcons();
+      this.agendarAtualizacaoRolagemHorizontal();
+      return;
+    }
+
     const comp = this.state.competencia;
     const sub = db.obterMesSubsequente(comp);
     const nomeComp = db.formatarNomeCompetencia(comp);
@@ -1403,6 +1478,14 @@ window.ZGestorApp = {
             class="md:hidden p-2 rounded-xl text-slate-700 hover:bg-slate-100 hover:text-indigo-600 border border-slate-200 transition shrink-0 cursor-pointer"
             title="Abrir Menu">
             <i data-lucide="menu" class="w-5 h-5"></i>
+          </button>
+          <button
+            type="button"
+            onclick="ZGestorApp.navigate('hub')"
+            class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[#012147] hover:bg-indigo-800 text-white text-xs font-extrabold shadow-2xs transition cursor-pointer"
+            title="Voltar ao Hub Central de Sistemas e Informações">
+            <i data-lucide="layout-grid" class="w-3.5 h-3.5 text-amber-400"></i>
+            <span>Hub</span>
           </button>
           <!-- SELETOR DE COMPETÊNCIA EM FORMATO DE CALENDÁRIO DE MESES -->
           <div id="competencia-calendar-wrapper" class="relative flex items-center gap-1 bg-indigo-50 p-1 rounded-xl border border-indigo-200 shadow-xs">
@@ -1602,7 +1685,8 @@ window.ZGestorApp = {
     const V = window.ZGestorViews;
 
     let novoHtml = '';
-    if (t === 'dashboard') novoHtml = V.renderDashboard(this.state);
+    if (t === 'hub') novoHtml = V.renderHub(this.state);
+    else if (t === 'dashboard') novoHtml = V.renderDashboard(this.state);
     else if (t === 'central_cliente') {
       if (user && user.cargo === 'CLIENTE') {
         novoHtml = V.renderCentralCliente(this.state);
@@ -8023,6 +8107,7 @@ window.ZGestorApp = {
         this.showToast(`Conta de "${novoUsr.nome}" ativada e sincronizada com sucesso!`, 'success');
       } else {
         db.login(novoUsr.email, senha);
+        this.state.currentTab = novoUsr.cargo === 'CLIENTE' ? 'central_cliente' : 'hub';
         this.showToast(`Conta ativada com sucesso! Bem-vindo(a) ao ZGestor, ${novoUsr.nome}!`, 'success');
       }
       this.renderAll();
@@ -11293,6 +11378,315 @@ Elabore um Plano de Ação Executivo com 3 prioridades operacionais imediatas e 
       alvo.scrollBy({ left: Number(deltaPx || 0), behavior: 'smooth' });
     } else {
       alvo.scrollLeft += Number(deltaPx || 0);
+    }
+  },
+
+  // ===========================================================================
+  // AÇÕES E MODAIS DO HUB CENTRAL ZIOTO (MURAL, BASE DE CONHECIMENTO & PORTAIS)
+  // ===========================================================================
+  abrirTarefasFiltradasDoHub(statusFiltro = 'TODOS') {
+    this.state.subTabTarefas = 'obrigacoes';
+    this.state.filtroTarefaStatus = statusFiltro;
+    this.navigate('tarefas');
+  },
+
+  definirVisaoTarefasCalendario() {
+    this.state.subTabTarefas = 'obrigacoes';
+    this.state.modoVisualizacaoTarefas = 'calendario';
+    this.navigate('tarefas');
+  },
+
+  openModalAjudaHub() {
+    const modal = document.getElementById('modal-root');
+    if (!modal) return;
+    modal.innerHTML = `
+      <div class="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 space-y-4 text-xs">
+          <div class="flex items-center justify-between pb-3 border-b border-slate-200">
+            <h3 class="text-base font-extrabold text-[#012147]">Sobre o Zioto Hub Central</h3>
+            <button onclick="ZGestorApp.closeModal()" class="text-slate-400 hover:text-slate-700 text-xl font-bold cursor-pointer">×</button>
+          </div>
+          <p class="text-slate-600 leading-relaxed">
+            O <strong>Zioto Hub</strong> é a central de entrada do escritório <strong>Zioto Contabilidade</strong>, desenhada para reunir em uma única tela todos os sistemas atuais e os novos módulos que serão implantados, além de avisos da equipe, base interna de conhecimento e links rápidos.
+          </p>
+          <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5 text-slate-700">
+            <div><strong>• Grade à Esquerda:</strong> Acesso rápido aos módulos ativos (Gestão, Honorários/Certidões, Z-IA, Carteira) e espaço preparado para novas ferramentas.</div>
+            <div><strong>• Mural & Radar:</strong> Comunicados oficiais para a equipe e acompanhamento em tempo real da competência.</div>
+            <div><strong>• Base de Conhecimento:</strong> Passo a passo padronizado das rotinas fiscais, contábeis e DP do escritório.</div>
+            <div><strong>• Retorno Rápido:</strong> Dentro de qualquer módulo do ZGestor, basta clicar no botão <strong>Hub</strong> no topo esquerdo para voltar aqui.</div>
+          </div>
+          <div class="flex justify-end pt-2">
+            <button type="button" onclick="ZGestorApp.closeModal()" class="px-5 py-2 rounded-xl bg-[#012147] hover:bg-indigo-800 text-white font-bold cursor-pointer">Entendi</button>
+          </div>
+        </div>
+      </div>
+    `;
+  },
+
+  openModalMuralHub() {
+    const db = window.zgestorDB;
+    const isAdmin = db.isAdmin();
+    const hub = db.getHubConfig();
+    const avisos = hub.avisos || [];
+    const modal = document.getElementById('modal-root');
+    if (!modal) return;
+
+    modal.innerHTML = `
+      <div class="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl max-w-2xl w-full p-6 shadow-2xl border border-slate-200 max-h-[90vh] overflow-y-auto space-y-4 text-xs">
+          <div class="flex items-center justify-between pb-3 border-b border-slate-200">
+            <div>
+              <span class="text-[10px] font-extrabold uppercase tracking-wider text-amber-600">Comunicação Interna</span>
+              <h3 class="text-base font-extrabold text-slate-900">Mural de Avisos & Novidades do Escritório</h3>
+            </div>
+            <button onclick="ZGestorApp.closeModal()" class="text-slate-400 hover:text-slate-700 text-xl font-bold cursor-pointer">×</button>
+          </div>
+
+          <div class="space-y-2.5">
+            ${avisos.length === 0 ? `
+              <div class="py-6 text-center text-slate-400 bg-slate-50 rounded-xl border border-dashed border-slate-200">Nenhum aviso publicado no momento.</div>
+            ` : avisos.map((av, idx) => `
+              <div class="p-4 rounded-2xl border ${idx === 0 ? 'bg-amber-50/70 border-amber-300' : 'bg-slate-50 border-slate-200'} space-y-1.5">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="px-2 py-0.5 rounded bg-amber-500 text-white text-[10px] font-black uppercase">${escapeHtml(av.tag || 'AVISO')}</span>
+                  <div class="flex items-center gap-2">
+                    <span class="text-[11px] text-slate-500 font-semibold">${escapeHtml(av.data || '')}</span>
+                    ${isAdmin ? `
+                      <button type="button" onclick="ZGestorApp.excluirAvisoHubUI('${av.id}')" class="text-rose-600 hover:text-rose-800 font-bold cursor-pointer" title="Excluir aviso">Excluir</button>
+                    ` : ''}
+                  </div>
+                </div>
+                <h4 class="text-sm font-extrabold text-slate-900">${escapeHtml(av.titulo)}</h4>
+                <p class="text-slate-700 leading-relaxed">${escapeHtml(av.resumo || '')}</p>
+              </div>
+            `).join('')}
+          </div>
+
+          ${isAdmin ? `
+            <form onsubmit="ZGestorApp.submitNovoAvisoHub(event)" class="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
+              <div class="font-extrabold text-slate-800">+ Publicar Novo Aviso no Hub (Fica em 1º lugar no Mural)</div>
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <div>
+                  <label class="block font-bold text-slate-600 mb-1">Etiqueta</label>
+                  <input id="f-hub-aviso-tag" type="text" value="AVISO DA DIREÇÃO" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 font-semibold" />
+                </div>
+                <div class="sm:col-span-2">
+                  <label class="block font-bold text-slate-600 mb-1">Título do Comunicado *</label>
+                  <input id="f-hub-aviso-titulo" type="text" required placeholder="Ex: Atenção ao fechamento antecipado de Dezembro..." class="w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 font-semibold" />
+                </div>
+              </div>
+              <div>
+                <label class="block font-bold text-slate-600 mb-1">Mensagem / Orientação *</label>
+                <textarea id="f-hub-aviso-resumo" rows="2" required placeholder="Escreva o recado para aparecer no Hub de toda a equipe..." class="w-full rounded-xl border border-slate-300 bg-white p-2.5"></textarea>
+              </div>
+              <div class="flex justify-end">
+                <button type="submit" class="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-extrabold shadow-xs cursor-pointer">Publicar no Mural</button>
+              </div>
+            </form>
+          ` : ''}
+        </div>
+      </div>
+    `;
+  },
+
+  submitNovoAvisoHub(e) {
+    e.preventDefault();
+    try {
+      const tag = document.getElementById('f-hub-aviso-tag')?.value || 'COMUNICADO';
+      const titulo = document.getElementById('f-hub-aviso-titulo')?.value || '';
+      const resumo = document.getElementById('f-hub-aviso-resumo')?.value || '';
+      window.zgestorDB.salvarAvisoHub({ tag, titulo, resumo });
+      this.showToast('Novo aviso publicado no Hub!', 'success');
+      this.openModalMuralHub();
+      this.renderContentOnly();
+    } catch (err) {
+      this.showToast(err.message, 'error');
+    }
+  },
+
+  excluirAvisoHubUI(avisoId) {
+    try {
+      window.zgestorDB.excluirAvisoHub(avisoId);
+      this.openModalMuralHub();
+      this.renderContentOnly();
+    } catch (err) {
+      this.showToast(err.message, 'error');
+    }
+  },
+
+  openModalLerArtigoHub(artigoId) {
+    const db = window.zgestorDB;
+    const isAdmin = db.isAdmin();
+    const hub = db.getHubConfig();
+    const art = (hub.artigos || []).find(a => a.id === artigoId);
+    if (!art) return;
+
+    const modal = document.getElementById('modal-root');
+    if (!modal) return;
+    modal.innerHTML = `
+      <div class="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl max-w-xl w-full p-6 shadow-2xl border border-slate-200 max-h-[90vh] overflow-y-auto space-y-4 text-xs">
+          <div class="flex items-start justify-between gap-3 pb-3 border-b border-slate-200">
+            <div>
+              <span class="px-2 py-0.5 rounded bg-indigo-50 text-indigo-800 border border-indigo-200 text-[10px] font-extrabold uppercase">${escapeHtml(art.setor)}</span>
+              <h3 class="text-base font-extrabold text-slate-900 mt-1.5">${escapeHtml(art.titulo)}</h3>
+            </div>
+            <button onclick="ZGestorApp.closeModal()" class="text-slate-400 hover:text-slate-700 text-xl font-bold cursor-pointer">×</button>
+          </div>
+          <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200 text-slate-800 leading-relaxed whitespace-pre-line font-medium">
+            ${escapeHtml(art.conteudo)}
+          </div>
+          <div class="flex items-center justify-between pt-2 border-t border-slate-200">
+            <div>
+              ${isAdmin ? `
+                <button type="button" onclick="ZGestorApp.openModalNovoArtigoHub('${art.id}')" class="px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 font-bold cursor-pointer mr-1.5">Editar</button>
+                <button type="button" onclick="ZGestorApp.excluirArtigoHubUI('${art.id}')" class="px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold cursor-pointer">Excluir</button>
+              ` : ''}
+            </div>
+            <button type="button" onclick="ZGestorApp.closeModal()" class="px-5 py-2 rounded-xl bg-[#012147] hover:bg-indigo-800 text-white font-bold cursor-pointer">Fechar</button>
+          </div>
+        </div>
+      </div>
+    `;
+  },
+
+  openModalNovoArtigoHub(artigoId = null) {
+    const db = window.zgestorDB;
+    const hub = db.getHubConfig();
+    const existente = artigoId ? (hub.artigos || []).find(a => a.id === artigoId) : null;
+    const modal = document.getElementById('modal-root');
+    if (!modal) return;
+
+    modal.innerHTML = `
+      <div class="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 space-y-4 text-xs">
+          <div class="flex items-center justify-between pb-3 border-b border-slate-200">
+            <h3 class="text-base font-extrabold text-slate-900">${existente ? 'Editar Procedimento da Base' : 'Novo Procedimento na Base de Conhecimento'}</h3>
+            <button onclick="ZGestorApp.closeModal()" class="text-slate-400 hover:text-slate-700 text-xl font-bold cursor-pointer">×</button>
+          </div>
+          <form onsubmit="ZGestorApp.submitArtigoHub(event, '${existente ? existente.id : ''}')" class="space-y-3.5">
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label class="block font-bold text-slate-700 mb-1">Setor *</label>
+                <select id="f-hub-art-setor" class="w-full rounded-xl border border-slate-300 px-3 py-2 font-semibold">
+                  ${['GERAL', 'FISCAL', 'CONTABIL', 'PESSOAL', 'SOCIETARIO'].map(s => `<option value="${s}" ${(existente?.setor || 'GERAL') === s ? 'selected' : ''}>${s}</option>`).join('')}
+                </select>
+              </div>
+              <div class="sm:col-span-2">
+                <label class="block font-bold text-slate-700 mb-1">Título da Orientação / POP *</label>
+                <input id="f-hub-art-titulo" type="text" required value="${escapeHtml(existente?.titulo || '')}" placeholder="Ex: Como conferir notas fiscais de entrada..." class="w-full rounded-xl border border-slate-300 px-3 py-2 font-semibold" />
+              </div>
+            </div>
+            <div>
+              <label class="block font-bold text-slate-700 mb-1">Passo a Passo Detalhado *</label>
+              <textarea id="f-hub-art-conteudo" rows="6" required placeholder="1. Acesse...\n2. Confira...\n3. Salve..." class="w-full rounded-xl border border-slate-300 p-3">${escapeHtml(existente?.conteudo || '')}</textarea>
+            </div>
+            <div class="flex justify-end gap-2 pt-2 border-t border-slate-200">
+              <button type="button" onclick="ZGestorApp.closeModal()" class="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 font-semibold cursor-pointer">Cancelar</button>
+              <button type="submit" class="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold cursor-pointer">Salvar na Base</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    `;
+  },
+
+  submitArtigoHub(e, artigoId = '') {
+    e.preventDefault();
+    try {
+      const setor = document.getElementById('f-hub-art-setor')?.value || 'GERAL';
+      const titulo = document.getElementById('f-hub-art-titulo')?.value || '';
+      const conteudo = document.getElementById('f-hub-art-conteudo')?.value || '';
+      window.zgestorDB.salvarArtigoBaseHub({ id: artigoId || undefined, setor, titulo, conteudo });
+      this.closeModal();
+      this.showToast('Procedimento salvo na Base de Conhecimento!', 'success');
+      this.renderContentOnly();
+    } catch (err) {
+      this.showToast(err.message, 'error');
+    }
+  },
+
+  excluirArtigoHubUI(artigoId) {
+    try {
+      window.zgestorDB.excluirArtigoBaseHub(artigoId);
+      this.closeModal();
+      this.showToast('Procedimento removido da Base de Conhecimento.', 'info');
+      this.renderContentOnly();
+    } catch (err) {
+      this.showToast(err.message, 'error');
+    }
+  },
+
+  openModalLinksUteisHub() {
+    const db = window.zgestorDB;
+    const isAdmin = db.isAdmin();
+    const hub = db.getHubConfig();
+    const links = hub.links_uteis || [];
+    const modal = document.getElementById('modal-root');
+    if (!modal) return;
+
+    modal.innerHTML = `
+      <div class="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl max-w-2xl w-full p-6 shadow-2xl border border-slate-200 max-h-[90vh] overflow-y-auto space-y-4 text-xs">
+          <div class="flex items-center justify-between pb-3 border-b border-slate-200">
+            <div>
+              <span class="text-[10px] font-extrabold uppercase tracking-wider text-indigo-600">Atalhos Externos do Escritório</span>
+              <h3 class="text-base font-extrabold text-slate-900">Portais Governamentais & Ferramentas</h3>
+            </div>
+            <button onclick="ZGestorApp.closeModal()" class="text-slate-400 hover:text-slate-700 text-xl font-bold cursor-pointer">×</button>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            ${links.map(l => `
+              <div class="p-3.5 rounded-xl bg-slate-50 hover:bg-indigo-50/50 border border-slate-200 flex items-center justify-between gap-2">
+                <a href="${escapeHtml(l.url)}" target="_blank" rel="noopener noreferrer" class="flex-1 min-w-0">
+                  <span class="text-[10px] font-bold uppercase text-indigo-600 block">${escapeHtml(l.categoria || 'Portal')}</span>
+                  <span class="text-xs font-extrabold text-slate-900 hover:underline truncate block">${escapeHtml(l.nome)} ↗</span>
+                </a>
+                ${isAdmin ? `
+                  <button type="button" onclick="ZGestorApp.excluirLinkHubUI('${l.id}')" class="text-slate-400 hover:text-rose-600 font-bold px-1.5 cursor-pointer" title="Remover link">×</button>
+                ` : ''}
+              </div>
+            `).join('')}
+          </div>
+
+          ${isAdmin ? `
+            <form onsubmit="ZGestorApp.submitNovoLinkHub(event)" class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5">
+              <div class="font-extrabold text-slate-800">+ Adicionar Novo Portal ou Sistema Externo</div>
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <input id="f-hub-link-cat" type="text" placeholder="Categoria (ex: Municipal)" class="rounded-xl border border-slate-300 bg-white px-3 py-1.5" />
+                <input id="f-hub-link-nome" type="text" required placeholder="Nome (ex: NFS-e Prefeitura)" class="rounded-xl border border-slate-300 bg-white px-3 py-1.5 font-semibold" />
+                <input id="f-hub-link-url" type="text" required placeholder="https://..." class="rounded-xl border border-slate-300 bg-white px-3 py-1.5 font-mono" />
+              </div>
+              <div class="flex justify-end">
+                <button type="submit" class="px-4 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold cursor-pointer">Adicionar Atalho</button>
+              </div>
+            </form>
+          ` : ''}
+        </div>
+      </div>
+    `;
+  },
+
+  submitNovoLinkHub(e) {
+    e.preventDefault();
+    try {
+      const categoria = document.getElementById('f-hub-link-cat')?.value || 'Portal';
+      const nome = document.getElementById('f-hub-link-nome')?.value || '';
+      const url = document.getElementById('f-hub-link-url')?.value || '';
+      window.zgestorDB.salvarLinkUtilHub({ categoria, nome, url });
+      this.openModalLinksUteisHub();
+    } catch (err) {
+      this.showToast(err.message, 'error');
+    }
+  },
+
+  excluirLinkHubUI(linkId) {
+    try {
+      window.zgestorDB.excluirLinkUtilHub(linkId);
+      this.openModalLinksUteisHub();
+    } catch (err) {
+      this.showToast(err.message, 'error');
     }
   }
 };

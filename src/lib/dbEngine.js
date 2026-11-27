@@ -6797,6 +6797,168 @@
       this.saveLocalData();
       return t;
     }
+
+    // =========================================================================
+    // ECOSSISTEMA ZIOTO HUB — MURAL DE AVISOS, BASE DE CONHECIMENTO & PORTAIS
+    // Armazenado dentro de data.escritorio.hub_config (compatível local + nuvem)
+    // =========================================================================
+    _obterHubPadrao() {
+      return {
+        avisos: [
+          {
+            id: 'aviso-hub-1',
+            tag: 'NOVO FLUXO FISCAL',
+            titulo: 'Card "Retificar" disponível nas declarações de transmissão',
+            resumo: 'Ao transmitir DeSTDA ou obrigações sem movimento para cumprir prazo, marque o card Retificar para lembrar após apurar o imposto.',
+            data: '27/11/2026',
+            destaque: true,
+            acao_tab: 'tarefas'
+          },
+          {
+            id: 'aviso-hub-2',
+            tag: 'FINANCEIRO & NFS-E',
+            titulo: 'Planilha Modelo de NFS-e separada por conta de recebimento',
+            resumo: 'Exporte em 1 clique os recebimentos da Conta Principal no layout CNPJ / CPF, Nome e Valor separado de Dinheiro e Outras Contas.',
+            data: '27/11/2026',
+            destaque: false,
+            acao_tab: 'honorarios'
+          }
+        ],
+        artigos: [
+          {
+            id: 'art-hub-1',
+            setor: 'FISCAL',
+            icone: 'flame',
+            titulo: 'Como funciona a conferência do ICMS ao lado da DeSTDA e o card Retificar?',
+            conteudo: '1. Na aba Tarefas & Fechamentos, a linha da Transmissão DeSTDA exibe automaticamente o resumo do que foi marcado na Apuração de ICMS da mesma empresa.\n2. Caso precise transmitir a DeSTDA Sem Movimento para não perder o prazo antes de fechar o ICMS, clique no botão laranja "🔄 Retificar", escolha "Transmitir Sem Movimento agora + colocar card Retificar" e salve a observação.\n3. Depois que retificar a declaração, clique em "✓ Retificada" no próprio card da empresa.'
+          },
+          {
+            id: 'art-hub-2',
+            setor: 'GERAL',
+            icone: 'search',
+            titulo: 'Padrão de envio de guias: Protocolo Office Boy vs. WhatsApp / E-mail',
+            conteudo: '1. Acesse Tarefas & Fechamentos → Controle de Guias.\n2. Verifique o selo de Preferência de Envio do cliente (Impresso, WhatsApp ou E-mail).\n3. Para clientes de entrega física, selecione as guias pendentes e clique em "Imprimir & Gerar Protocolo Office Boy" (todas as guias da mesma empresa saem agrupadas em uma única assinatura).\n4. Para envios digitais, registre o envio por WhatsApp ou E-mail para arquivamento automático.'
+          },
+          {
+            id: 'art-hub-3',
+            setor: 'SOCIETARIO',
+            icone: 'building-2',
+            titulo: 'Cadastro de Empresas e Pessoas Físicas (Empregador Doméstico / eSocial)',
+            conteudo: '1. Em Minhas Empresas → + Nova Empresa / PF, escolha entre Pessoa Jurídica (CNPJ) ou Pessoa Física / Doméstica (CPF).\n2. Clientes PF com doméstica entram automaticamente na rotina mensal do DP (Folha eSocial Doméstico e geração automática da guia DAE no controle de envios).\n3. Empresas novas em abertura ou migração podem ser acompanhadas passo a passo na aba Onboarding Clientes.'
+          },
+          {
+            id: 'art-hub-4',
+            setor: 'CONTABIL',
+            icone: 'book-open',
+            titulo: 'Como atualizar a Matriz Anual de Fechamentos Contábeis (Jan a Dez)?',
+            conteudo: '1. Em Tarefas & Fechamentos, clique na sub-aba "Matriz Geral de Fechamentos (Jan-Dez)".\n2. Clique sobre qualquer mês da empresa para registrar Concluído, Em Andamento ou Pendente com observação.\n3. Ao concluir os 12 meses do ano, utilize o botão da coluna direita para formalizar o Encerramento do Exercício.'
+          }
+        ],
+        links_uteis: [
+          { id: 'lnk-1', nome: 'Portal e-CAC (Receita Federal)', url: 'https://cav.receita.fazenda.gov.br/', categoria: 'Federal' },
+          { id: 'lnk-2', nome: 'Portal do Simples Nacional / PGDAS-D', url: 'https://www8.receita.fazenda.gov.br/SimplesNacional/', categoria: 'Simples' },
+          { id: 'lnk-3', nome: 'SEFAZ-MG / SIARE', url: 'https://www2.fazenda.mg.gov.br/sol/', categoria: 'Estadual MG' },
+          { id: 'lnk-4', nome: 'FGTS Digital', url: 'https://fgtsdigital.sistema.gov.br/', categoria: 'DP / Trabalhista' },
+          { id: 'lnk-5', nome: 'Portal eSocial', url: 'https://login.esocial.gov.br/', categoria: 'DP / Doméstica' },
+          { id: 'lnk-6', nome: 'JUCEMG / Portal de Serviços', url: 'https://portalservicos.jucemg.mg.gov.br/', categoria: 'Societário' }
+        ]
+      };
+    }
+
+    getHubConfig() {
+      const esc = this.getEscritorioConfig();
+      const padrao = this._obterHubPadrao();
+      if (!esc.hub_config || typeof esc.hub_config !== 'object') {
+        esc.hub_config = JSON.parse(JSON.stringify(padrao));
+        this.saveLocalData();
+      } else {
+        if (!Array.isArray(esc.hub_config.avisos)) esc.hub_config.avisos = JSON.parse(JSON.stringify(padrao.avisos));
+        if (!Array.isArray(esc.hub_config.artigos)) esc.hub_config.artigos = JSON.parse(JSON.stringify(padrao.artigos));
+        if (!Array.isArray(esc.hub_config.links_uteis)) esc.hub_config.links_uteis = JSON.parse(JSON.stringify(padrao.links_uteis));
+      }
+      return esc.hub_config;
+    }
+
+    salvarAvisoHub(dados = {}) {
+      if (!this.isAdmin()) throw new Error('Apenas Administradores podem publicar avisos no Mural do Hub.');
+      const hub = this.getHubConfig();
+      const titulo = String(dados.titulo || '').trim();
+      if (!titulo) throw new Error('Informe o título do aviso.');
+      const hojeFmt = new Date().toISOString().slice(0, 10).split('-').reverse().join('/');
+      const novo = {
+        id: dados.id || ('aviso-hub-' + Date.now()),
+        tag: String(dados.tag || 'COMUNICADO INTERNO').trim().toUpperCase(),
+        titulo,
+        resumo: String(dados.resumo || '').trim(),
+        data: dados.data || hojeFmt,
+        destaque: dados.destaque !== false,
+        acao_tab: dados.acao_tab || ''
+      };
+      const idx = hub.avisos.findIndex(a => a.id === novo.id);
+      if (idx >= 0) hub.avisos[idx] = novo;
+      else hub.avisos.unshift(novo);
+      this.saveLocalData();
+      return novo;
+    }
+
+    excluirAvisoHub(avisoId) {
+      if (!this.isAdmin()) throw new Error('Apenas Administradores podem remover avisos do Hub.');
+      const hub = this.getHubConfig();
+      hub.avisos = hub.avisos.filter(a => a.id !== avisoId);
+      this.saveLocalData();
+    }
+
+    salvarArtigoBaseHub(dados = {}) {
+      if (!this.isAdmin()) throw new Error('Apenas Administradores podem cadastrar procedimentos na Base de Conhecimento.');
+      const hub = this.getHubConfig();
+      const titulo = String(dados.titulo || '').trim();
+      const conteudo = String(dados.conteudo || '').trim();
+      if (!titulo || !conteudo) throw new Error('Preencha o título e o passo a passo do procedimento.');
+      const item = {
+        id: dados.id || ('art-hub-' + Date.now()),
+        setor: String(dados.setor || 'GERAL').toUpperCase(),
+        icone: dados.icone || 'book-open',
+        titulo,
+        conteudo
+      };
+      const idx = hub.artigos.findIndex(a => a.id === item.id);
+      if (idx >= 0) hub.artigos[idx] = item;
+      else hub.artigos.unshift(item);
+      this.saveLocalData();
+      return item;
+    }
+
+    excluirArtigoBaseHub(artigoId) {
+      if (!this.isAdmin()) throw new Error('Apenas Administradores podem excluir artigos da Base de Conhecimento.');
+      const hub = this.getHubConfig();
+      hub.artigos = hub.artigos.filter(a => a.id !== artigoId);
+      this.saveLocalData();
+    }
+
+    salvarLinkUtilHub(dados = {}) {
+      if (!this.isAdmin()) throw new Error('Apenas Administradores podem gerenciar os links rápidos do escritório.');
+      const hub = this.getHubConfig();
+      const nome = String(dados.nome || '').trim();
+      let url = String(dados.url || '').trim();
+      if (!nome || !url) throw new Error('Informe o nome e o endereço (URL) do portal.');
+      if (!/^https?:\/\//i.test(url)) url = 'https://' + url;
+      const item = {
+        id: dados.id || ('lnk-' + Date.now()),
+        nome,
+        url,
+        categoria: String(dados.categoria || 'Portal').trim()
+      };
+      hub.links_uteis.push(item);
+      this.saveLocalData();
+      return item;
+    }
+
+    excluirLinkUtilHub(linkId) {
+      if (!this.isAdmin()) throw new Error('Apenas Administradores podem remover links do Hub.');
+      const hub = this.getHubConfig();
+      hub.links_uteis = hub.links_uteis.filter(l => l.id !== linkId);
+      this.saveLocalData();
+    }
   }
 
   window.zgestorDB = new ZGestorDB();
