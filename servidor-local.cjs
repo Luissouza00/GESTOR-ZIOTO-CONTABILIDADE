@@ -1,11 +1,12 @@
 // =============================================================================
-// ZGESTOR — Servidor Local de Homologação (Zero Dependências / Zero Custo)
-// Executa apenas no computador local (http://localhost:3080) com cache desativado
-// e proteção automática contra escrita no Supabase oficial do escritório.
+// ZGESTOR — Servidor Unificado de Homologação Local (Porta 3080)
+// Serve o Hub Central + Sistema 01 (Zioto Gestor) + Sistema 02 (Zioto Cérebro IA)
+// Modo Seguro Ativo: Supabase Oficial 100% Bloqueado/Intocado
 // =============================================================================
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+const { pathToFileURL } = require('url');
 
 const ROOT_DIR = __dirname;
 const BASE_PORT = Number(process.env.PORT) || 3080;
@@ -13,6 +14,7 @@ const BASE_PORT = Number(process.env.PORT) || 3080;
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'application/javascript; charset=utf-8',
+  '.mjs': 'application/javascript; charset=utf-8',
   '.cjs': 'application/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
@@ -25,10 +27,27 @@ const MIME_TYPES = {
   '.pdf': 'application/pdf'
 };
 
-const server = http.createServer((req, res) => {
+let cerebroHandlerPromise = null;
+function obterCerebroHandler() {
+  if (!cerebroHandlerPromise) {
+    const routerPath = pathToFileURL(path.join(ROOT_DIR, 'cerebro', 'router.mjs')).href;
+    cerebroHandlerPromise = import(routerPath).then(mod => mod.handleCerebroRequest);
+  }
+  return cerebroHandlerPromise;
+}
+
+const server = http.createServer(async (req, res) => {
   try {
     const parsedUrl = new URL(req.url || '/', 'http://localhost');
     let pathname = decodeURIComponent(parsedUrl.pathname);
+
+    // Roteia todas as chamadas /cerebro e /cerebro/api/* para o motor do Cérebro Tributário
+    if (pathname === '/cerebro' || pathname.startsWith('/cerebro/')) {
+      const handleCerebro = await obterCerebroHandler();
+      await handleCerebro(req, res);
+      return;
+    }
+
     if (pathname === '/' || pathname === '') pathname = '/index.html';
 
     const safePath = path.normalize(path.join(ROOT_DIR, pathname));
@@ -58,8 +77,11 @@ const server = http.createServer((req, res) => {
       fs.createReadStream(safePath).pipe(res);
     });
   } catch (e) {
-    res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });
-    res.end('Erro interno no servidor local: ' + e.message);
+    console.error('[ServidorLocal]', e);
+    if (!res.headersSent) {
+      res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('Erro interno no servidor local: ' + e.message);
+    }
   }
 });
 
@@ -76,9 +98,10 @@ function iniciarNaPorta(porta) {
   server.listen(porta, '127.0.0.1', () => {
     const url = `http://localhost:${porta}`;
     console.log('==============================================================');
-    console.log('  ZGESTOR - AMBIENTE LOCAL DE TESTES (HOMOLOGACAO)');
-    console.log(`  Acesse no navegador: ${url}`);
-    console.log('  Modo Seguro Ativo: Supabase Oficial 100% Bloqueado/Intocado');
+    console.log('  ECOSSISTEMA ZIOTO - HOMOLOGACAO LOCAL (HUB + GESTOR + CEREBRO)');
+    console.log(`  Hub Central:        ${url}`);
+    console.log(`  Cérebro Tributário: ${url}/cerebro/`);
+    console.log('  Modo Seguro Ativo:  Supabase Oficial 100% Bloqueado/Intocado');
     console.log('==============================================================');
   });
 }

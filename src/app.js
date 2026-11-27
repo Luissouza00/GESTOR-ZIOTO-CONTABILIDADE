@@ -1,5 +1,5 @@
 // =============================================================================
-// ZGESTOR - Controlador Principal da Aplicação, Modais e Eventos
+// ZGESTOR - Controlador Principal da Aplicação, Hub de Sistemas, Modais e Eventos
 // - Honorários visível na Tela Inicial e no Menu SOMENTE para quem tem acesso
 // - Delegação de Responsável em Lista Suspensa (<select>) nas Solicitações Avulsas/Tarefas
 // - Seleção de Regime Tributário da Empresa nos Modelos Recorrentes (Criação e Edição)
@@ -110,9 +110,12 @@ window.ZGestorApp = {
       this.state.currentTab = 'dashboard';
     }
 
-    // Processa ativação de convite via URL (?convite=TOKEN ou #convite=TOKEN)
+    // Processa ativação de convite ou retorno direto de sistema via URL (?convite=TOKEN ou ?sistema=zgestor)
     try {
       const urlParams = new URLSearchParams(window.location.search);
+      if (urlParams.get('sistema') === 'zgestor' && user && user.cargo !== 'CLIENTE') {
+        this.state.activeSystem = 'zgestor';
+      }
       let tokenConvite = urlParams.get('convite');
       if (!tokenConvite && window.location.hash) {
         const hashMatch = window.location.hash.match(/convite=([^&]+)/);
@@ -11349,6 +11352,10 @@ Elabore um Plano de Ação Executivo com 3 prioridades operacionais imediatas e 
       this.state.activeSystem = 'zgestor';
       this.state.currentTab = 'dashboard'; // Abre sempre na Visão Geral original do Sistema de Gestão
       this.renderAll();
+      return;
+    }
+    if (sistemaId === 'cerebro') {
+      window.location.href = './cerebro/';
       return;
     }
     this.showToast('Este sistema será liberado assim que concluirmos sua implantação!', 'info');

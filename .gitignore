@@ -1,18 +1,4 @@
-# Dependências e ambientes locais
 node_modules/
-.env
-.env.local
-.env.*.local
-
-# Arquivos de teste temporários e rascunhos
-scratch/
-test_*.js
-teste-*.cjs
-
-# Sistema e editores
+importar_ia/
+cerebro_runtime/
 .DS_Store
-Thumbs.db
-*.log
-.vscode/
-.idea/
-

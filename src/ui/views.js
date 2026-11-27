@@ -7183,12 +7183,12 @@ window.ZGestorViews = {
         acao: "ZGestorApp.acessarSistema('zgestor')"
       },
       {
-        id: 'sistema_02',
+        id: 'cerebro',
         marcaMenor: 'zioto',
-        titulo: 'sistema 02',
-        subtitulo: 'Novo módulo independente (a definir)',
-        ativo: false,
-        textoBotaoInativo: 'Em breve'
+        titulo: 'cérebro',
+        subtitulo: 'Cérebro Tributário, Legislação RAG, Contratos & Agente IA',
+        ativo: true,
+        acao: "ZGestorApp.acessarSistema('cerebro')"
       },
       {
         id: 'sistema_03',
