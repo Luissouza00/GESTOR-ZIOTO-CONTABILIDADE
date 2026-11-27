@@ -11,9 +11,19 @@
 // =============================================================================
 
 (function () {
-  const STORAGE_KEY = 'zgestor_db_v6';
-  const SUPABASE_CFG_KEY = 'zgestor_supabase_config_v1';
-  const SESSION_USER_KEY = 'zgestor_current_user_id_v1';
+  const _hostAtual = (typeof window !== 'undefined' && window.location && window.location.hostname)
+    ? String(window.location.hostname).toLowerCase()
+    : '';
+  const IS_LOCAL_DEV_HOST = Boolean(
+    _hostAtual === 'localhost' ||
+    _hostAtual === '127.0.0.1' ||
+    _hostAtual === '::1' ||
+    (typeof window !== 'undefined' && window.location && window.location.protocol === 'file:')
+  );
+  const STORAGE_KEY = IS_LOCAL_DEV_HOST ? 'zgestor_db_homologacao_local_v1' : 'zgestor_db_v6';
+  const SUPABASE_CFG_KEY = IS_LOCAL_DEV_HOST ? 'zgestor_supabase_cfg_homologacao_local_v1' : 'zgestor_supabase_config_v1';
+  const SESSION_USER_KEY = IS_LOCAL_DEV_HOST ? 'zgestor_session_homologacao_local_v1' : 'zgestor_current_user_id_v1';
+  const IDB_COFRE_NAME = IS_LOCAL_DEV_HOST ? 'zgestor_cofre_homologacao_local_v1' : 'zgestor_cofre_documentos_v1';
 
   // =========================================================================
   // CRIPTOGRAFIA E FUNÇÕES CRÍTICAS DE SEGURANÇA (SHA-256 + SALTING)
@@ -149,6 +159,7 @@
 
   class ZGestorDB {
     constructor() {
+      this.modoHomologacaoLocal = IS_LOCAL_DEV_HOST;
       this.supabase = null;
       this.supabaseConnected = false;
       this._initialCloudSyncDone = false;
@@ -788,7 +799,7 @@
       }
       this._idbCofrePromise = new Promise((resolve) => {
         try {
-          const req = indexedDB.open('zgestor_cofre_documentos_v1', 1);
+          const req = indexedDB.open(IDB_COFRE_NAME, 1);
           req.onupgradeneeded = (ev) => {
             const dbIdb = ev.target.result;
             if (!dbIdb.objectStoreNames.contains('arquivos')) {
@@ -1985,6 +1996,11 @@
     }
 
     initSupabaseClient() {
+      if (this.modoHomologacaoLocal) {
+        this.supabase = null;
+        this.supabaseConnected = false;
+        return false;
+      }
       if (this.supabaseConfig.url && this.supabaseConfig.anonKey && window.supabase) {
         try {
           this.supabase = window.supabase.createClient(this.supabaseConfig.url, this.supabaseConfig.anonKey);

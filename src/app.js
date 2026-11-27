@@ -380,6 +380,16 @@ window.ZGestorApp = {
             </button>
           </div>
         `;
+      } else if (db.modoHomologacaoLocal) {
+        bannerContainer.innerHTML = `
+          <div class="bg-teal-900 text-teal-50 px-3 sm:px-4 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] font-semibold w-full border-b border-teal-700">
+            <div class="flex items-center gap-2">
+              <span class="px-2 py-0.5 rounded-full bg-emerald-400 text-slate-950 font-black text-[10px] uppercase tracking-wider">🧪 Homologação Local</span>
+              <span>Ambiente isolado no seu PC (<strong>dev-local</strong>) — Nenhuma alteração aqui afeta o sistema oficial do escritório nem consome Vercel/Supabase.</span>
+            </div>
+            <span class="font-mono text-[10px] text-teal-200">Oficial intacto em v1.5.4</span>
+          </div>
+        `;
       } else {
         bannerContainer.innerHTML = '';
       }

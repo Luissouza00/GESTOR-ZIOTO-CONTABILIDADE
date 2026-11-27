@@ -4,6 +4,7 @@
   "description": "ZGestor Contábil - Sistema de Gestão de Escritório e Portal do Cliente",
   "main": "index.html",
   "scripts": {
+    "dev": "node servidor-local.cjs",
     "test": "node teste-zgestor-local.cjs ."
   },
   "keywords": [
