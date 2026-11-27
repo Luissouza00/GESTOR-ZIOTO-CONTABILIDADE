@@ -6,6 +6,8 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+const vm = require('vm');
+const { execFileSync } = require('child_process');
 const { pathToFileURL } = require('url');
 
 const ROOT_DIR = __dirname;
@@ -26,6 +28,32 @@ const MIME_TYPES = {
   '.ico': 'image/x-icon',
   '.pdf': 'application/pdf'
 };
+
+const lastValidJsCache = new Map();
+
+function lerJsBlindadoContraOneDrive(safePath, pathname) {
+  const rawBuf = fs.readFileSync(safePath);
+  const code = rawBuf.toString('utf8');
+  try {
+    new vm.Script(code, { filename: pathname });
+    lastValidJsCache.set(safePath, rawBuf);
+    return rawBuf;
+  } catch (syntaxErr) {
+    console.warn(`[ServidorLocal] Alerta: sincronizacao parcial detectada em ${pathname} (${syntaxErr.message}). Restaurando versao integra...`);
+    if (lastValidJsCache.has(safePath)) {
+      return lastValidJsCache.get(safePath);
+    }
+    try {
+      const relGitPath = path.relative(ROOT_DIR, safePath).split(path.sep).join('/');
+      const gitBuf = execFileSync('git', ['show', `HEAD:${relGitPath}`], { cwd: ROOT_DIR, maxBuffer: 15 * 1024 * 1024 });
+      new vm.Script(gitBuf.toString('utf8'), { filename: pathname });
+      lastValidJsCache.set(safePath, gitBuf);
+      return gitBuf;
+    } catch (_) {
+      return rawBuf;
+    }
+  }
+}
 
 let cerebroHandlerPromise = null;
 function obterCerebroHandler() {
@@ -73,6 +101,11 @@ const server = http.createServer(async (req, res) => {
         'Pragma': 'no-cache',
         'Expires': '0'
       });
+
+      if (ext === '.js' && pathname.startsWith('/src/')) {
+        res.end(lerJsBlindadoContraOneDrive(safePath, pathname));
+        return;
+      }
 
       fs.createReadStream(safePath).pipe(res);
     });

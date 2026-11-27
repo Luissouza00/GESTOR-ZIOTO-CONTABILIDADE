@@ -7140,13 +7140,14 @@ window.ZGestorViews = {
   // Card 1 -> Abre o Sistema ZGestor completo (na aba Visão Geral original)
   // Demais cards -> Slots para os novos sistemas independentes que serão criados
   // ===========================================================================
-  renderHub(appState) {
+  renderHub(appState = {}) {
+    const safeState = appState || window.ZGestorApp?.state || {};
     const db = window.zgestorDB;
     const user = db.getCurrentUser() || { nome: 'Usuário', cargo: 'COLABORADOR', departamento: 'GERAL' };
     const isAdmin = db.isAdmin();
     const esc = db.getEscritorioConfig();
     const hub = db.getHubConfig();
-    const filtroSetorBase = appState.filtroHubSetorBase || 'TODOS';
+    const filtroSetorBase = safeState.filtroHubSetorBase || 'TODOS';
 
     const primeiroNome = String(user.nome || 'Usuário')
       .trim()
