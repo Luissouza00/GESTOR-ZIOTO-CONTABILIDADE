@@ -7192,34 +7192,34 @@ window.ZGestorViews = {
         acao: "ZGestorApp.acessarSistema('cerebro')"
       },
       {
-        id: 'sistema_03',
+        id: 'portal',
         marcaMenor: 'zioto',
-        titulo: 'sistema 03',
-        subtitulo: 'Novo módulo independente (a definir)',
+        titulo: 'portal',
+        subtitulo: 'Portal Exclusivo do Cliente (Guias, Documentos, Solicitações e Recibos)',
         ativo: false,
-        textoBotaoInativo: 'Em breve'
+        textoBotaoInativo: 'Próximo módulo'
       },
       {
-        id: 'sistema_04',
+        id: 'notas',
         marcaMenor: 'zioto',
-        titulo: 'sistema 04',
-        subtitulo: 'Novo módulo independente (a definir)',
+        titulo: 'notas',
+        subtitulo: 'Busca automática de NF-e, NFC-e, CT-e e NFS-e via Certificado Digital',
         ativo: false,
-        textoBotaoInativo: 'Em breve'
+        textoBotaoInativo: 'Em construção'
       },
       {
-        id: 'sistema_05',
+        id: 'simples',
         marcaMenor: 'zioto',
-        titulo: 'sistema 05',
-        subtitulo: 'Novo módulo independente (a definir)',
+        titulo: 'simples',
+        subtitulo: 'Apuração automática do Simples Nacional integrada ao Zioto Notas',
         ativo: false,
-        textoBotaoInativo: 'Em breve'
+        textoBotaoInativo: 'Em construção'
       },
       {
-        id: 'sistema_06',
+        id: 'recupera',
         marcaMenor: 'zioto',
-        titulo: 'sistema 06',
-        subtitulo: 'Novo módulo independente (a definir)',
+        titulo: 'auditoria',
+        subtitulo: 'Cruzamento Fiscal, Recuperação Tributária e Conferência SPED',
         ativo: false,
         textoBotaoInativo: 'Em breve'
       }

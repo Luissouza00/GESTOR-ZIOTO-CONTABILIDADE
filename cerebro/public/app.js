@@ -8,6 +8,8 @@ const escape = value => String(value ?? '').replace(/[&<>"']/g, character => ({ 
 const historyText = value => String(value || '').toLocaleLowerCase('pt-BR').normalize('NFD').replace(/\p{Diacritic}/gu, '');
 const dateFormat = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'medium' });
 const dayFormat = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit' });
+const brl = value => Number(value || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+const pct = value => `${Number(value || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`;
 const dateKey = date => dayFormat.format(date);
 const formatDate = value => value ? dateFormat.format(new Date(`${value.slice(0, 10)}T12:00:00`)) : '—';
 const dateTime = value => new Date(value).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
@@ -22,6 +24,7 @@ const evidenceLink = entry => entry.url ? external(entry.url, 'Abrir fonte ofici
 // =========================================================================
 const isLocalHost = ['localhost', '127.0.0.1', '::1'].includes(window.location.hostname.toLowerCase());
 const ZGESTOR_DB_KEY = isLocalHost ? 'zgestor_db_homologacao_local_v1' : 'zgestor_db_v6';
+const FAV_STORAGE_KEY = 'zioto_cerebro_favoritos_v1';
 
 function lerBancoZGestor() {
   try {
@@ -51,8 +54,35 @@ function obterSessaoZGestor(dbData) {
   }
 }
 
+function detectarCompetenciaInicial(dbData) {
+  const tarefas = Array.isArray(dbData?.tarefas) ? dbData.tarefas : [];
+  const comps = [...new Set(tarefas.map(t => t.competencia).filter(c => /^\d{2}\/\d{4}$/.test(c || '')))];
+  if (comps.length) {
+    comps.sort((a, b) => {
+      const [ma, ya] = a.split('/').map(Number);
+      const [mb, yb] = b.split('/').map(Number);
+      return (yb * 12 + mb) - (ya * 12 + ma);
+    });
+    return comps[0];
+  }
+  return '10/2026';
+}
+
+function lerFavoritos() {
+  try {
+    return new Set(JSON.parse(localStorage.getItem(FAV_STORAGE_KEY) || '[]'));
+  } catch {
+    return new Set();
+  }
+}
+
+function salvarFavoritos(favSet) {
+  localStorage.setItem(FAV_STORAGE_KEY, JSON.stringify([...favSet]));
+}
+
 let zgDb = lerBancoZGestor();
 let zgUser = obterSessaoZGestor(zgDb);
+let favIds = lerFavoritos();
 
 if (zgUser && zgUser.cargo === 'CLIENTE') {
   window.location.replace('../');
@@ -60,7 +90,7 @@ if (zgUser && zgUser.cargo === 'CLIENTE') {
 
 const state = {
   page: 'hub',
-  area: '',
+  area: '01_nacional_simples',
   conversation: null,
   conversations: [],
   news: [],
@@ -70,11 +100,21 @@ const state = {
   sending: false,
   ready: false,
   loadingError: false,
-  agentCompetencia: '10/2026',
+  favOnly: false,
+  agentCompetencia: detectarCompetenciaInicial(zgDb),
   agentFilter: 'PENDENTES',
+  agentDept: 'TODOS',
+  agentSearch: '',
+  agentPrefill: { empresa_id: '', departamento: 'FISCAL', titulo: '', descricao: '' },
   agentLogs: [],
-  selectedClientId: ''
+  selectedClientId: '',
+  homeArea: '01_nacional_simples',
+  calcTab: 'simples',
+  calcSimples: { anexo: 'III', rbt12: 360000, folha12: 105000, receitaMes: 35000, percSegregado: 0 },
+  calcDifal: { valorOperacao: 10000, aliqInter: 12, aliqInternaMg: 18 },
+  calcRetencao: { valorServico: 5000, aliqIrrf: 1.5, aplicarCsrf: true, aliqInss: 0, aliqIss: 0 }
 };
+
 state.admin = { authenticated: zgUser?.cargo === 'ADMIN', configured: true, canSetup: false };
 let indexInfo = null;
 let catalogResult = null;
@@ -113,27 +153,55 @@ function showToast(message, error = false) {
   toast.classList.toggle('error', error);
   toast.hidden = false;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { toast.hidden = true; }, 5200);
+  toastTimer = setTimeout(() => { toast.hidden = true; }, 4800);
 }
 
-function popularSeletorEmpresasComposer() {
-  const sel = $('#consult-empresa-select');
-  if (!sel) return;
+async function copiarTexto(texto, msgSucesso = 'Copiado para a área de transferência!') {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(texto);
+    } else {
+      const ta = document.createElement('textarea');
+      ta.value = texto;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+    }
+    showToast(msgSucesso);
+  } catch {
+    showToast('Não foi possível copiar automaticamente.', true);
+  }
+}
+
+function listarEmpresasAtivasOrdenadas() {
   zgDb = lerBancoZGestor();
-  const empresas = [...(zgDb.empresas || [])]
+  return [...(zgDb.empresas || [])]
     .filter(e => e.status === 'ATIVA' || e.status === 'EM_ONBOARDING')
     .sort((a, b) => String(a.razao_social || a.nome_fantasia || '').localeCompare(String(b.razao_social || b.nome_fantasia || ''), 'pt-BR'));
+}
 
-  sel.innerHTML = `<option value="">Sem cliente específico (${empresas.length} na carteira)</option>` +
-    empresas.map(e => {
-      const cod = String(e.codigo_interno || '').replace(/^#+/, '').trim();
-      const label = `${cod ? cod + ' - ' : ''}${e.razao_social || e.nome_fantasia} (${e.regime_tributario || 'Simples'})`;
-      return `<option value="${escape(e.id)}" ${state.selectedClientId === e.id ? 'selected' : ''}>${escape(label)}</option>`;
-    }).join('');
+function popularSeletoresComposer() {
+  const areaSel = $('#composer-area-select');
+  if (areaSel) {
+    areaSel.innerHTML = legislativeAreas.map(a => `<option value="${escape(a.id)}" ${state.area === a.id ? 'selected' : ''}>${escape(a.name)}</option>`).join('');
+  }
+
+  const sel = $('#consult-empresa-select');
+  const empresas = listarEmpresasAtivasOrdenadas();
+  if (sel) {
+    sel.innerHTML = `<option value="">Sem cliente específico (${empresas.length} na carteira)</option>` +
+      empresas.map(e => {
+        const cod = String(e.codigo_interno || '').replace(/^#+/, '').trim();
+        const label = `${cod ? cod + ' - ' : ''}${e.razao_social || e.nome_fantasia} (${e.regime_tributario || 'Simples'})`;
+        return `<option value="${escape(e.id)}" ${state.selectedClientId === e.id ? 'selected' : ''}>${escape(label)}</option>`;
+      }).join('');
+  }
 
   const badge = $('#zgestor-bridge-badge');
   if (badge) {
-    badge.textContent = `${empresas.length} empresas sincronizadas`;
+    const pendentes = (zgDb.tarefas || []).filter(t => t.competencia === state.agentCompetencia && !t.data_entrega).length;
+    badge.textContent = `${empresas.length} empresas • ${pendentes} pend. (${state.agentCompetencia})`;
   }
 }
 
@@ -144,18 +212,21 @@ function renderProfile() {
   $('#profile-name').textContent = profile.name;
   const roleLabel = $('#profile-role-label');
   if (roleLabel) {
-    roleLabel.textContent = zgUser?.cargo === 'ADMIN' ? 'Administrador Geral' : `Setor ${zgUser?.departamento || 'Interno'}`;
+    roleLabel.textContent = zgUser?.cargo === 'ADMIN' ? 'Administrador • Zioto' : `Setor ${zgUser?.departamento || 'Interno'}`;
   }
   const words = profile.name.trim().split(/\s+/);
   $('#profile-initials').textContent = (words.length > 1 ? `${words[0][0]}${words.at(-1)[0]}` : words[0].slice(0, 2)).toUpperCase();
-  const mark = $('.brand-mark');
-  mark.replaceChildren();
-  if (/^data:image\/(png|jpeg|webp);base64,/.test(profile.logo)) {
+
+  const mark = $('#brand-mark');
+  if (mark) {
+    mark.replaceChildren();
+    const customLogo = /^data:image\/(png|jpeg|webp);base64,/.test(profile.logo) ? profile.logo : '../assets/logo-contabil.svg';
     const image = new Image();
-    image.src = profile.logo;
-    image.alt = 'Logo do escritório';
+    image.src = customLogo;
+    image.alt = 'Zioto Contabilidade';
+    image.onerror = () => { mark.innerHTML = icon('logo', 22); };
     mark.append(image);
-  } else mark.innerHTML = icon('logo', 22);
+  }
 }
 
 function weekRange() {
@@ -166,68 +237,435 @@ function weekRange() {
 
 function renderSidebar() {
   const query = historyText($('#history-search').value.trim());
-  const items = [...state.conversations].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).filter(item => {
-    if (state.page === 'chat' && (!isAreaConversation(item) || item.area !== state.area)) return false;
-    const searchable = [item.title, areaById(item.area)?.tag, ...item.turns.flatMap(turn => [turn.question, areaById(turn.area)?.tag])].join(' ');
-    return historyText(searchable).includes(query);
-  });
-  const message = state.loadingError ? 'Histórico indisponível.' : !state.ready ? 'Carregando histórico…' : query ? 'Nenhuma consulta encontrada.' : 'Nenhuma consulta salva.';
-  $('#history').innerHTML = items.length ? items.map(item => `<button class="history-item ${state.page === 'chat' && item.id === state.conversation ? 'selected' : ''}" data-conversation="${escape(item.id)}"><span class="history-tag">[${escape(areaById(item.area)?.tag || 'Geral')}]</span><span class="history-title">${escape(item.title)}</span></button>`).join('') : `<div class="history-empty">${icon('chat', 17)}<span>${message}</span></div>`;
+  const favBtn = $('#fav-filter-btn');
+  if (favBtn) favBtn.classList.toggle('active', state.favOnly);
+
+  const items = [...state.conversations]
+    .sort((a, b) => {
+      const fa = favIds.has(a.id) ? 1 : 0;
+      const fb = favIds.has(b.id) ? 1 : 0;
+      if (fa !== fb) return fb - fa;
+      return b.updatedAt.localeCompare(a.updatedAt);
+    })
+    .filter(item => {
+      if (state.favOnly && !favIds.has(item.id)) return false;
+      if (state.page === 'chat' && (!isAreaConversation(item) || item.area !== state.area)) return false;
+      const searchable = [item.title, areaById(item.area)?.tag, ...item.turns.flatMap(turn => [turn.question, areaById(turn.area)?.tag])].join(' ');
+      return historyText(searchable).includes(query);
+    });
+
+  const message = state.loadingError ? 'Histórico indisponível.' : !state.ready ? 'Carregando histórico…' : state.favOnly ? 'Nenhuma consulta favoritada.' : query ? 'Nenhuma consulta encontrada.' : 'Nenhuma consulta salva.';
+
+  $('#history').innerHTML = items.length
+    ? items.map(item => {
+        const isFav = favIds.has(item.id);
+        const selected = state.page === 'chat' && item.id === state.conversation;
+        return `
+          <div class="history-item-row ${selected ? 'selected' : ''}">
+            <button class="history-item" type="button" data-conversation="${escape(item.id)}">
+              <span class="history-tag">${escape(areaById(item.area)?.tag || 'Geral')}</span>
+              <span class="history-title">${escape(item.title)}</span>
+            </button>
+            <button class="history-star-btn ${isFav ? 'starred' : ''}" type="button" data-fav-conv="${escape(item.id)}" title="${isFav ? 'Remover dos favoritos' : 'Favoritar consulta'}">
+              ${isFav ? '★' : '☆'}
+            </button>
+          </div>
+        `;
+      }).join('')
+    : `<div class="history-empty">${icon('chat', 16)}<span>${message}</span></div>`;
+
   const [start, end] = weekRange();
   const count = state.news.filter(item => item.date >= start && item.date <= end).length;
   $('#week-count').textContent = count;
   $('#week-count').setAttribute('aria-label', `${count} notícias nos últimos sete dias`);
   if (indexInfo && $('#index-pill-count')) {
-    $('#index-pill-count').textContent = `${indexInfo.articles.toLocaleString('pt-BR')} artigos indexados`;
+    $('#index-pill-count').textContent = `${indexInfo.articles.toLocaleString('pt-BR')} artigos • ${indexInfo.sources.toLocaleString('pt-BR')} normas`;
   }
+
   document.querySelectorAll('[data-page]').forEach(button => {
     const active = button.dataset.page === state.page;
     button.classList.toggle('selected', active);
     if (active) button.setAttribute('aria-current', 'page');
     else button.removeAttribute('aria-current');
   });
+  document.querySelectorAll('.sidebar-module-btn[data-area]').forEach(button => {
+    button.classList.toggle('selected', state.page === 'contracts' && button.dataset.area === contractsFolder);
+  });
 }
 
 function suggestions() {
   const area = areaById(state.area);
-  return area ? `<section class="suggestions" id="suggestions" aria-labelledby="suggestion-title"><h3 id="suggestion-title">${icon('spark', 16)} Perguntas sugeridas</h3><div>${area.prompts.map((prompt, index) => `<button data-prompt="${index}" type="button">${escape(prompt)} ${icon('arrow', 15)}</button>`).join('')}</div></section>` : '';
+  return area ? `<section class="suggestions" id="suggestions" aria-labelledby="suggestion-title"><h3 id="suggestion-title">${icon('spark', 16)} Perguntas rápidas sobre ${escape(area.tag)}</h3><div>${area.prompts.map((prompt, index) => `<button data-prompt="${index}" type="button">${escape(prompt)} ${icon('arrow', 14)}</button>`).join('')}</div></section>` : '';
 }
 
-function hub() {
-  zgDb = lerBancoZGestor();
-  const qtdEmp = (zgDb.empresas || []).filter(e => e.status === 'ATIVA' || e.status === 'EM_ONBOARDING').length;
-  const qtdTarPend = (zgDb.tarefas || []).filter(t => t.competencia === state.agentCompetencia && !t.data_entrega).length;
-  return `<section class="hero" aria-labelledby="welcome-title">
-    <div class="hero-copy">
-      <h1 id="welcome-title">Olá, ${escape(profile.name.split(' ')[0])}.</h1>
-      <p>Consulte a legislação consolidada (${indexInfo ? indexInfo.articles.toLocaleString('pt-BR') + ' artigos e ' + indexInfo.precedents.toLocaleString('pt-BR') + ' precedentes STJ' : 'Base Legal RAG'}), gere contratos ou acione o Agente conectado ao ZGestor.</p>
-    </div>
-    <div class="hero-decoration" aria-hidden="true"><div class="orbit orbit-outer"></div><div class="orbit orbit-inner"></div><div class="hero-emblem">${icon('logo', 47)}</div><i class="orbit-dot first"></i><i class="orbit-dot second"></i><i class="orbit-dot third"></i><span class="hero-spark">${icon('spark', 19)}</span></div>
-  </section>
+// =========================================================================
+// TELA INICIAL DO CÉREBRO (PADRÃO ZIOTO CONTABILIDADE)
+// =========================================================================
+const quickRoutinePrompts = [
+  { area: '01_nacional_simples', label: 'Fator R (28%) no Simples Nacional', question: 'Quais atividades se sujeitam ao Fator R de 28% na LC 123/2006 e o que entra na folha de salários?' },
+  { area: '02_icms_mg', label: 'Antecipação / DIFAL ICMS em MG', question: 'Quando é devida a antecipação de ICMS na entrada interestadual por empresa do Simples Nacional em Minas Gerais (RICMS/MG)?' },
+  { area: '04_pis_cofins', label: 'Produtos Monofásicos PIS/COFINS', question: 'Como funciona a tributação concentrada (monofásica) de PIS e COFINS e a segregação para revendedores?' },
+  { area: '01_nacional_simples', label: 'Retenção CSRF 4,65% e dispensa R$ 10', question: 'Quais serviços sofrem retenção de PIS, COFINS e CSLL (4,65%) e qual a regra de dispensa para valores até R$ 10,00?' },
+  { area: '05_reforma_tributaria', label: 'Transição IBS e CBS (2026–2033)', question: 'Qual é o cronograma oficial de transição de IBS e CBS previsto na EC 132/2023 e na LC 214/2025?' }
+];
 
-  <section class="specialties" aria-labelledby="specialties-title">
-    <div class="section-title"><h2 id="specialties-title">Áreas Tributárias, Contratos &amp; Operação Conectada</h2></div>
-    <div class="specialty-grid">
-      <button class="specialty-card featured" data-page="gestor_agent" style="background:linear-gradient(95deg,#eef2ff 0%,#ecfdf5 100%);border-color:#a5b4fc;">
-        <span class="tile-icon" style="background:#312e81;color:#fbbf24;">${icon('spark', 21)}</span>
-        <span class="card-copy">
-          <span class="card-title">⚡ Agente Operacional Conectado ao Zioto Gestor (${qtdEmp} empresas • ${qtdTarPend} tarefas em aberto em ${escape(state.agentCompetencia)})</span>
-          <span class="card-description">Analise empresas da carteira, identifique gargalos fiscais e crie, conclua ou marque obrigações p/ Retificar diretamente na base do ZGestor.</span>
-        </span>
-        <span class="card-arrow">${icon('arrow', 17)}</span>
-      </button>
-      ${areas.map((area, index) => `<button class="specialty-card ${index === 6 ? 'featured' : ''}" data-area="${area.id}"><span class="tile-icon tone-${index}">${icon(area.icon, 21)}</span><span class="card-copy"><span class="card-title">${escape(area.name)}</span><span class="card-description">${escape(area.description)}</span></span><span class="card-arrow">${icon('arrow', 17)}</span></button>`).join('')}
+function hub() {
+  const empresas = listarEmpresasAtivasOrdenadas();
+  const qtdTarPend = (zgDb.tarefas || []).filter(t => t.competencia === state.agentCompetencia && !t.data_entrega).length;
+  const qtdRetificar = (zgDb.tarefas || []).filter(t => t.competencia === state.agentCompetencia && t.precisa_retificar).length;
+  const primeiroNome = profile.name.trim().split(/\s+/)[0];
+
+  return `
+    <section class="hero" aria-labelledby="welcome-title">
+      <div class="hero-copy">
+        <span class="hero-eyebrow">${icon('shield', 13)} Inteligência Tributária • Zioto Contabilidade</span>
+        <h1 id="welcome-title">Olá, ${escape(primeiroNome)}. O que vamos analisar hoje?</h1>
+        <p>Pesquise diretamente na legislação federal e estadual de MG com fundamentação por artigo, simule impostos na hora ou execute tarefas na carteira do Zioto Gestor.</p>
+        <div class="hero-metrics">
+          <span class="hero-metric-chip">Normas indexadas: <strong>${indexInfo ? indexInfo.sources.toLocaleString('pt-BR') : '13.320'}</strong></span>
+          <span class="hero-metric-chip">Artigos na base: <strong>${indexInfo ? indexInfo.articles.toLocaleString('pt-BR') : '37.112'}</strong></span>
+          <span class="hero-metric-chip">Precedentes STJ: <strong>${indexInfo ? indexInfo.precedents.toLocaleString('pt-BR') : '1.728'}</strong></span>
+          <span class="hero-metric-chip">Carteira ZGestor: <strong>${empresas.length} empresas</strong></span>
+        </div>
+      </div>
+      <div class="hero-decoration" aria-hidden="true">
+        <div class="orbit"></div>
+        <div class="orbit orbit-inner"></div>
+        <div class="hero-emblem">${icon('logo', 42)}</div>
+      </div>
+    </section>
+
+    <!-- Barra de Consulta Rápida Universal (sem precisar entrar antes na pasta!) -->
+    <section class="home-quick-ask" aria-label="Consulta Tributária Rápida">
+      <div class="home-quick-ask-head">
+        <strong>${icon('search', 16)} Consulta Tributária Direta</strong>
+        <small>Escolha a área e (opcionalmente) vincule um cliente da carteira Zioto</small>
+      </div>
+      <form id="home-quick-form" class="home-quick-row">
+        <select name="area" id="home-quick-area" aria-label="Área tributária">
+          ${legislativeAreas.map(a => `<option value="${escape(a.id)}" ${state.homeArea === a.id ? 'selected' : ''}>${escape(a.name)}</option>`).join('')}
+        </select>
+        <select name="client" id="home-quick-client" aria-label="Empresa do ZGestor">
+          <option value="">🏢 Sem cliente específico</option>
+          ${empresas.map(e => {
+            const cod = String(e.codigo_interno || '').replace(/^#+/, '').trim();
+            return `<option value="${escape(e.id)}" ${state.selectedClientId === e.id ? 'selected' : ''}>${escape((cod ? cod + ' - ' : '') + (e.razao_social || e.nome_fantasia))}</option>`;
+          }).join('')}
+        </select>
+        <input name="question" id="home-quick-question" required maxlength="5000" placeholder="Digite sua pergunta (ex: substituição tributária MG, exclusão do Simples, crédito PIS/COFINS)...">
+        <button class="primary-button" type="submit">${icon('spark', 15)} Consultar Base</button>
+      </form>
+      <div class="home-quick-prompts">
+        ${quickRoutinePrompts.map((p, idx) => `<button type="button" class="quick-prompt-chip" data-quick-idx="${idx}">⚡ ${escape(p.label)}</button>`).join('')}
+      </div>
+    </section>
+
+    <!-- Atalhos Operacionais do Escritório -->
+    <section class="specialties" aria-labelledby="ops-title">
+      <div class="home-action-strip">
+        <button class="action-banner-card" type="button" data-page="gestor_agent">
+          <span class="tile-icon" style="background:#012147;color:#fbbf24;">${icon('spark', 20)}</span>
+          <span class="card-copy">
+            <span class="card-title">Agente Conectado ao Zioto Gestor (${qtdTarPend} em aberto${qtdRetificar ? ` • ${qtdRetificar} p/ Retificar` : ''})</span>
+            <span class="card-description">Audite obrigações atrasadas, CNDs com pendência e lance ou baixe tarefas direto na base de gestão.</span>
+          </span>
+          <span class="card-arrow">${icon('arrow', 17)}</span>
+        </button>
+
+        <button class="action-banner-card calc-banner" type="button" data-page="calculators">
+          <span class="tile-icon" style="background:#fef3c7;color:#b45309;">${icon('calc', 20)}</span>
+          <span class="card-copy">
+            <span class="card-title">Calculadoras Fiscais Rápidas (Simples • DIFAL MG • Retenções)</span>
+            <span class="card-description">Simule Fator R 28%, alíquota efetiva LC 123, ICMS "por dentro" MG e retenções na fonte c/ resumo p/ WhatsApp.</span>
+          </span>
+          <span class="card-arrow">${icon('arrow', 17)}</span>
+        </button>
+      </div>
+
+      <div class="section-title">
+        <h2 id="ops-title">Especialidades Legislativas &amp; Minutas Contratuais</h2>
+      </div>
+      <div class="specialty-grid">
+        ${areas.map((area, index) => `
+          <button class="specialty-card ${index === 6 ? 'featured' : ''}" type="button" data-area="${area.id}">
+            <span class="tile-icon tone-${index}">${icon(area.icon, 20)}</span>
+            <span class="card-copy">
+              <span class="card-title">${escape(area.name)}</span>
+              <span class="card-description">${escape(area.description)}</span>
+            </span>
+            <span class="card-arrow">${icon('arrow', 16)}</span>
+          </button>
+        `).join('')}
+      </div>
+    </section>
+  `;
+}
+
+// =========================================================================
+// CALCULADORAS & SIMULADORES FISCAIS DO DIA A DIA (SIMPLES, DIFAL MG, RETENÇÕES)
+// =========================================================================
+const TABELAS_SIMPLES = {
+  I: [
+    [180000, 0.04, 0],
+    [360000, 0.073, 5940],
+    [720000, 0.095, 13860],
+    [1800000, 0.107, 22500],
+    [3600000, 0.143, 87300],
+    [4800000, 0.19, 378000]
+  ],
+  II: [
+    [180000, 0.045, 0],
+    [360000, 0.078, 5940],
+    [720000, 0.10, 13860],
+    [1800000, 0.112, 22500],
+    [3600000, 0.147, 85500],
+    [4800000, 0.30, 720000]
+  ],
+  III: [
+    [180000, 0.06, 0],
+    [360000, 0.112, 9360],
+    [720000, 0.135, 17640],
+    [1800000, 0.16, 35640],
+    [3600000, 0.21, 125640],
+    [4800000, 0.33, 648000]
+  ],
+  IV: [
+    [180000, 0.045, 0],
+    [360000, 0.09, 8100],
+    [720000, 0.102, 12420],
+    [1800000, 0.14, 39780],
+    [3600000, 0.22, 183780],
+    [4800000, 0.33, 828000]
+  ],
+  V: [
+    [180000, 0.155, 0],
+    [360000, 0.18, 4500],
+    [720000, 0.195, 9900],
+    [1800000, 0.205, 17100],
+    [3600000, 0.23, 62100],
+    [4800000, 0.305, 540000]
+  ]
+};
+
+function calcularAliquotaSimples(anexo, rbt12) {
+  const faixas = TABELAS_SIMPLES[anexo] || TABELAS_SIMPLES.III;
+  const receitaBase = Math.max(0, Number(rbt12) || 0);
+  if (receitaBase <= 180000) {
+    return { faixa: 1, aliqNominal: faixas[0][1] * 100, deducao: 0, aliqEfetiva: faixas[0][1] * 100 };
+  }
+  const idx = faixas.findIndex(f => receitaBase <= f[0]);
+  const escolhida = idx >= 0 ? faixas[idx] : faixas[faixas.length - 1];
+  const faixaNum = idx >= 0 ? idx + 1 : 6;
+  const efetiva = ((receitaBase * escolhida[1] - escolhida[2]) / receitaBase) * 100;
+  return {
+    faixa: faixaNum,
+    aliqNominal: escolhida[1] * 100,
+    deducao: escolhida[2],
+    aliqEfetiva: Math.max(0, efetiva)
+  };
+}
+
+function calculatorsView() {
+  const s = state.calcSimples;
+  const d = state.calcDifal;
+  const r = state.calcRetencao;
+
+  // Cálculo Simples + Fator R
+  const fatorR = s.rbt12 > 0 ? (s.folha12 / s.rbt12) * 100 : (s.folha12 > 0 ? 100 : 0);
+  const migraParaAnexoIII = s.anexo === 'V' && fatorR >= 28;
+  const anexoAplicado = migraParaAnexoIII ? 'III' : s.anexo;
+  const resSimples = calcularAliquotaSimples(anexoAplicado, s.rbt12);
+  const resSemFatorR = s.anexo === 'V' ? calcularAliquotaSimples('V', s.rbt12) : null;
+  const fatorReducaoSegreg = Math.max(0, Math.min(85, Number(s.percSegregado) || 0)) / 100;
+  const baseTributavelCheia = s.receitaMes * (1 - fatorReducaoSegreg * 0.48); // estimativa conservadora quando há ST/Monofásico
+  const dasEstimado = s.percSegregado > 0
+    ? (baseTributavelCheia * (resSimples.aliqEfetiva / 100))
+    : (s.receitaMes * (resSimples.aliqEfetiva / 100));
+  const economiaFatorR = migraParaAnexoIII && resSemFatorR
+    ? Math.max(0, (s.receitaMes * (resSemFatorR.aliqEfetiva / 100)) - (s.receitaMes * (resSimples.aliqEfetiva / 100)))
+    : 0;
+
+  // Cálculo DIFAL / Antecipação MG ("Por Dentro" Decreto 48.589/2023)
+  const icmsOrigem = d.valorOperacao * (d.aliqInter / 100);
+  const valorSemIcmsOrigem = d.valorOperacao - icmsOrigem;
+  const divisorMg = 1 - (d.aliqInternaMg / 100);
+  const basePorDentroMg = divisorMg > 0 ? valorSemIcmsOrigem / divisorMg : d.valorOperacao;
+  const icmsInternoMg = basePorDentroMg * (d.aliqInternaMg / 100);
+  const difalMg = Math.max(0, icmsInternoMg - icmsOrigem);
+  const cargaEfetivaMg = d.valorOperacao > 0 ? (difalMg / d.valorOperacao) * 100 : 0;
+
+  // Cálculo Retenções na Fonte em Serviços
+  const irrfBruto = r.valorServico * (r.aliqIrrf / 100);
+  const irrfRetido = irrfBruto > 10 ? irrfBruto : 0;
+  const csrfBruto = r.aplicarCsrf ? r.valorServico * 0.0465 : 0;
+  const csrfRetido = csrfBruto > 10 ? csrfBruto : 0;
+  const inssRetido = r.valorServico * ((Number(r.aliqInss) || 0) / 100);
+  const issRetido = r.valorServico * ((Number(r.aliqIss) || 0) / 100);
+  const totalRetido = irrfRetido + csrfRetido + inssRetido + issRetido;
+  const valorLiquidoNfse = Math.max(0, r.valorServico - totalRetido);
+
+  return `
+    ${backToAreas()}
+    <div class="page-heading heading-with-action">
+      <div>
+        <span class="tile-icon tone-4">${icon('calc')}</span>
+        <h1>Calculadoras &amp; Simuladores Fiscais</h1>
+        <p>Simulações instantâneas para atendimento consultivo ao cliente, já com memória pronta para enviar no WhatsApp.</p>
+      </div>
     </div>
-  </section>`;
+
+    <div class="calc-tabs">
+      <button type="button" class="calc-tab-btn ${state.calcTab === 'simples' ? 'active' : ''}" data-calc-tab="simples">📊 Simples Nacional &amp; Fator R (LC 123)</button>
+      <button type="button" class="calc-tab-btn ${state.calcTab === 'difal' ? 'active' : ''}" data-calc-tab="difal">🚚 Antecipação / DIFAL ICMS-MG (Por Dentro)</button>
+      <button type="button" class="calc-tab-btn ${state.calcTab === 'retencoes' ? 'active' : ''}" data-calc-tab="retencoes">🧾 Retenções NFS-e (IRRF • CSRF 4,65% • INSS • ISS)</button>
+    </div>
+
+    ${state.calcTab === 'simples' ? `
+      <div class="calc-grid">
+        <section class="panel">
+          <h2>Parâmetros do Simples Nacional</h2>
+          <form id="calc-simples-form" class="news-form">
+            <label>Anexo da Atividade (LC 123/2006)
+              <select name="anexo">
+                <option value="I" ${s.anexo === 'I' ? 'selected' : ''}>Anexo I — Comércio</option>
+                <option value="II" ${s.anexo === 'II' ? 'selected' : ''}>Anexo II — Indústria</option>
+                <option value="III" ${s.anexo === 'III' ? 'selected' : ''}>Anexo III — Serviços Gerais / Locação / Contabilidade</option>
+                <option value="IV" ${s.anexo === 'IV' ? 'selected' : ''}>Anexo IV — Construção Civil / Vigilância / Advocacia</option>
+                <option value="V" ${s.anexo === 'V' ? 'selected' : ''}>Anexo V — Serviços Intelectuais (Sujeito ao Fator R ≥ 28%)</option>
+              </select>
+            </label>
+            <div class="form-columns">
+              <label>RBT12 — Receita Bruta 12 meses (R$)
+                <input type="number" step="0.01" min="0" name="rbt12" value="${s.rbt12}">
+              </label>
+              <label>Folha de Salários + Pró-Labore 12m (R$)
+                <input type="number" step="0.01" min="0" name="folha12" value="${s.folha12}">
+              </label>
+            </div>
+            <div class="form-columns">
+              <label>Faturamento do Mês Atual (R$)
+                <input type="number" step="0.01" min="0" name="receitaMes" value="${s.receitaMes}">
+              </label>
+              <label>% Receita c/ ST ou Monofásico (opcional)
+                <input type="number" step="1" min="0" max="100" name="percSegregado" value="${s.percSegregado}">
+              </label>
+            </div>
+          </form>
+        </section>
+
+        <section class="calc-result-box">
+          <h3>Resultado Estimado — Anexo ${anexoAplicado} (${resSimples.faixa}ª Faixa)</h3>
+          <div class="calc-highlight">${brl(dasEstimado)} <span style="font-size:.85rem;font-weight:600;color:#cbd5e1;">DAS estimado no mês</span></div>
+          <div class="calc-breakdown">
+            <div><span>Alíquota Efetiva Aplicada:</span><strong>${pct(resSimples.aliqEfetiva)}</strong></div>
+            <div><span>Alíquota Nominal / Parcela a Deduzir:</span><strong>${pct(resSimples.aliqNominal)} / ${brl(resSimples.deducao)}</strong></div>
+            <div><span>Fator R apurado (Folha ÷ RBT12):</span><strong style="color:${fatorR >= 28 ? '#6ee7b7' : '#fcd34d'};">${pct(fatorR)} ${s.anexo === 'V' ? (migraParaAnexoIII ? '✓ Enquadra no Anexo III!' : '⚠ Permanece no Anexo V (< 28%)') : ''}</strong></div>
+            ${economiaFatorR > 0 ? `<div><span>Economia gerada pelo Fator R neste mês:</span><strong style="color:#6ee7b7;">${brl(economiaFatorR)}</strong></div>` : ''}
+            ${s.rbt12 > 3600000 ? `<div><span>Alerta Sublimite Estadual ICMS/ISS:</span><strong style="color:#fca5a5;">Acima de R$ 3,6 milhões!</strong></div>` : ''}
+          </div>
+          <div class="page-actions" style="margin-top:6px;">
+            <button type="button" class="primary-button" data-action="copy-calc-simples">${icon('copy', 15)} Copiar Memória p/ WhatsApp</button>
+            <button type="button" class="secondary-button" data-action="ask-calc-simples">Consultar LC 123 no Cérebro</button>
+          </div>
+        </section>
+      </div>
+    ` : state.calcTab === 'difal' ? `
+      <div class="calc-grid">
+        <section class="panel">
+          <h2>Antecipação / DIFAL MG — Cálculo Oficial "Por Dentro"</h2>
+          <p style="font-size:.79rem;color:var(--muted);margin-top:4px;">Fórmula oficial SEF/MG (Decreto 48.589/2023): exclusão do ICMS interestadual e recomposição pela alíquota interna de Minas Gerais.</p>
+          <form id="calc-difal-form" class="news-form">
+            <label>Valor Total da Operação (Produtos + Frete + IPI na base) (R$)
+              <input type="number" step="0.01" min="0" name="valorOperacao" value="${d.valorOperacao}">
+            </label>
+            <div class="form-columns">
+              <label>Alíquota Interestadual Destacada (%)
+                <select name="aliqInter">
+                  <option value="4" ${Number(d.aliqInter) === 4 ? 'selected' : ''}>4% — Importados (Res. SF 13/2012)</option>
+                  <option value="7" ${Number(d.aliqInter) === 7 ? 'selected' : ''}>7% — Origem N / NE / CO / ES</option>
+                  <option value="12" ${Number(d.aliqInter) === 12 ? 'selected' : ''}>12% — Origem Sul / Sudeste (SP, RJ, PR, RS, SC)</option>
+                </select>
+              </label>
+              <label>Alíquota Interna do Produto em MG (%)
+                <input type="number" step="0.5" min="4" max="35" name="aliqInternaMg" value="${d.aliqInternaMg}">
+              </label>
+            </div>
+          </form>
+        </section>
+
+        <section class="calc-result-box">
+          <h3>Memória de Cálculo DAE — SEFAZ/MG</h3>
+          <div class="calc-highlight">${brl(difalMg)} <span style="font-size:.85rem;font-weight:600;color:#cbd5e1;">ICMS a recolher em MG</span></div>
+          <div class="calc-breakdown">
+            <div><span>1. ICMS Interestadual (${pct(d.aliqInter)}):</span><strong>${brl(icmsOrigem)}</strong></div>
+            <div><span>2. Valor líquido sem ICMS origem:</span><strong>${brl(valorSemIcmsOrigem)}</strong></div>
+            <div><span>3. Base Dupla "Por Dentro" MG (÷ ${(1 - d.aliqInternaMg / 100).toFixed(2)}):</span><strong>${brl(basePorDentroMg)}</strong></div>
+            <div><span>4. ICMS Interno MG (${pct(d.aliqInternaMg)}) − Crédito Origem:</span><strong>${brl(difalMg)}</strong></div>
+            <div><span>Carga Efetiva Real sobre a Nota:</span><strong style="color:#fbbf24;">${pct(cargaEfetivaMg)}</strong></div>
+          </div>
+          <div class="page-actions" style="margin-top:6px;">
+            <button type="button" class="primary-button" data-action="copy-calc-difal">${icon('copy', 15)} Copiar Memória DAE p/ Cliente</button>
+            <button type="button" class="secondary-button" data-action="ask-calc-difal">Consultar RICMS/MG no Cérebro</button>
+          </div>
+        </section>
+      </div>
+    ` : `
+      <div class="calc-grid">
+        <section class="panel">
+          <h2>Retenções Federais, Previdenciárias e ISS na NFS-e</h2>
+          <form id="calc-retencao-form" class="news-form">
+            <label>Valor Bruto da Nota Fiscal de Serviço (R$)
+              <input type="number" step="0.01" min="0" name="valorServico" value="${r.valorServico}">
+            </label>
+            <div class="form-columns">
+              <label>IRRF (%)
+                <select name="aliqIrrf">
+                  <option value="0" ${Number(r.aliqIrrf) === 0 ? 'selected' : ''}>Isento / Não sujeito (0%)</option>
+                  <option value="1.5" ${Number(r.aliqIrrf) === 1.5 ? 'selected' : ''}>1,5% — Serviços Profissionais / Contabilidade / Consultoria</option>
+                  <option value="1" ${Number(r.aliqIrrf) === 1 ? 'selected' : ''}>1,0% — Limpeza / Conservação / Locação Mão de Obra</option>
+                  <option value="4.8" ${Number(r.aliqIrrf) === 4.8 ? 'selected' : ''}>4,8% — Órgão Público Federal (IR + CSLL/PIS/COFINS IN 1234)</option>
+                </select>
+              </label>
+              <label>INSS Retido — Cessão Mão de Obra (%)
+                <input type="number" step="0.5" min="0" max="11" name="aliqInss" value="${r.aliqInss}">
+              </label>
+            </div>
+            <div class="form-columns">
+              <label>ISS Retido pelo Tomador (%)
+                <input type="number" step="0.5" min="0" max="5" name="aliqIss" value="${r.aliqIss}">
+              </label>
+              <label class="checkbox-label" style="padding-top:22px;">
+                <input type="checkbox" name="aplicarCsrf" ${r.aplicarCsrf ? 'checked' : ''}>
+                Aplicar CSRF 4,65% (PIS 0,65% + COFINS 3% + CSLL 1%)
+              </label>
+            </div>
+          </form>
+        </section>
+
+        <section class="calc-result-box">
+          <h3>Resumo Líquido da NFS-e</h3>
+          <div class="calc-highlight">${brl(valorLiquidoNfse)} <span style="font-size:.85rem;font-weight:600;color:#cbd5e1;">Valor líquido a receber</span></div>
+          <div class="calc-breakdown">
+            <div><span>IRRF (${pct(r.aliqIrrf)}):</span><strong>${irrfRetido > 0 ? brl(irrfRetido) : `Dispensado (≤ R$ 10,00 — calc: ${brl(irrfBruto)})`}</strong></div>
+            <div><span>CSRF 4,65% (Lei 10.833/03 art. 31):</span><strong>${!r.aplicarCsrf ? 'Não aplicável' : csrfRetido > 0 ? brl(csrfRetido) : `Dispensado (≤ R$ 10,00 — calc: ${brl(csrfBruto)})`}</strong></div>
+            <div><span>INSS (${pct(r.aliqInss)}) / ISS (${pct(r.aliqIss)}):</span><strong>${brl(inssRetido)} / ${brl(issRetido)}</strong></div>
+            <div><span>Total de Retenções Destacadas:</span><strong style="color:#fbbf24;">${brl(totalRetido)}</strong></div>
+          </div>
+          <div class="page-actions" style="margin-top:6px;">
+            <button type="button" class="primary-button" data-action="copy-calc-retencao">${icon('copy', 15)} Copiar Texto p/ Corpo da NFS-e</button>
+          </div>
+        </section>
+      </div>
+    `}
+  `;
 }
 
 // =========================================================================
 // CENTRAL DO AGENTE OPERACIONAL CONECTADO AO ZGESTOR
-// Analisa a carteira e executa/cria/atualiza tarefas diretamente no ZGestor
 // =========================================================================
 function obterStatusSimplesTarefa(t) {
   if (!t) return 'NAO_INICIADA';
-  if (t.data_entrega || t.status === 'ENTREGUE' || t.status === 'CONFERIDO') return 'ENTREGUE';
+  if (t.data_entrega || t.status === 'ENTREGUE' || t.status === 'CONFERIDO' || t.status === 'CONCLUIDA') return 'ENTREGUE';
   if (t.status === 'PENDENTE') return 'PENDENTE';
   if (t.status === 'AGUARDANDO_DOCS' || t.status === 'COBRAR_DOCS') return 'AGUARDANDO_DOCS';
   if (t.status === 'EM_ANDAMENTO') return 'EM_ANDAMENTO';
@@ -235,10 +673,9 @@ function obterStatusSimplesTarefa(t) {
 }
 
 function gestorAgentView() {
-  zgDb = lerBancoZGestor();
+  const empresas = listarEmpresasAtivasOrdenadas();
+  const empMap = new Map((zgDb.empresas || []).map(e => [e.id, e]));
   const comp = state.agentCompetencia || '10/2026';
-  const empresas = (zgDb.empresas || []).filter(e => e.status === 'ATIVA' || e.status === 'EM_ONBOARDING');
-  const empMap = new Map(empresas.map(e => [e.id, e]));
   const tarefasComp = (zgDb.tarefas || []).filter(t => t.competencia === comp);
   const hoje = dateKey(new Date());
 
@@ -246,32 +683,41 @@ function gestorAgentView() {
   const pendentes = tarefasComp.filter(t => obterStatusSimplesTarefa(t) !== 'ENTREGUE');
   const atrasadas = pendentes.filter(t => t.prazo_entrega && t.prazo_entrega < hoje);
   const retificar = tarefasComp.filter(t => Boolean(t.precisa_retificar));
-  const cndsVencidas = (zgDb.cnds || []).filter(c => c.situacao === 'POSITIVA_COM_PENDENCIA' || (c.data_vencimento && c.data_vencimento < hoje));
+  const cndsCriticas = (zgDb.cnds || []).filter(c => c.situacao === 'POSITIVA_COM_PENDENCIA' || (c.data_vencimento && c.data_vencimento < hoje));
 
   let listaExibida = pendentes;
   if (state.agentFilter === 'ATRASADAS') listaExibida = atrasadas;
   else if (state.agentFilter === 'RETIFICAR') listaExibida = retificar;
   else if (state.agentFilter === 'ENTREGUES') listaExibida = entregues;
 
-  const opcoesEmpresas = empresas
-    .slice()
-    .sort((a, b) => String(a.razao_social || a.nome_fantasia || '').localeCompare(String(b.razao_social || b.nome_fantasia || ''), 'pt-BR'))
-    .map(e => {
-      const cod = String(e.codigo_interno || '').replace(/^#+/, '').trim();
-      return `<option value="${escape(e.id)}">${escape((cod ? cod + ' — ' : '') + (e.razao_social || e.nome_fantasia))} (${escape(e.regime_tributario || 'Simples')})</option>`;
-    }).join('');
+  if (state.agentDept !== 'TODOS') {
+    listaExibida = listaExibida.filter(t => (t.departamento || 'FISCAL') === state.agentDept);
+  }
+  const termo = historyText(state.agentSearch);
+  if (termo) {
+    listaExibida = listaExibida.filter(t => {
+      const emp = empMap.get(t.empresa_id);
+      const alvo = [t.titulo, emp?.razao_social, emp?.nome_fantasia, emp?.codigo_interno, emp?.cnpj].join(' ');
+      return historyText(alvo).includes(termo);
+    });
+  }
+
+  const opcoesEmpresas = empresas.map(e => {
+    const cod = String(e.codigo_interno || '').replace(/^#+/, '').trim();
+    return `<option value="${escape(e.id)}" ${state.agentPrefill.empresa_id === e.id ? 'selected' : ''}>${escape((cod ? cod + ' — ' : '') + (e.razao_social || e.nome_fantasia))} (${escape(e.regime_tributario || 'Simples')})</option>`;
+  }).join('');
 
   return `${backToAreas()}
     <div class="page-heading heading-with-action">
       <div>
-        <span class="tile-icon" style="background:#312e81;color:#fbbf24;">${icon('spark')}</span>
-        <h1>Agente Operacional Conectado ao ZGestor</h1>
-        <p>Analise indicadores reais da carteira e crie ou execute tarefas diretamente no Sistema de Gestão.</p>
+        <span class="tile-icon tone-6">${icon('spark')}</span>
+        <h1>Agente Operacional Conectado ao Zioto Gestor</h1>
+        <p>Auditoria viva da carteira: conclua obrigações, marque declarações p/ Retificar ou lance novas providências direto no ZGestor.</p>
       </div>
       <div class="page-actions">
-        <label style="display:inline-flex;align-items:center;gap:7px;font-size:.82rem;font-weight:700;">
+        <label style="display:inline-flex;align-items:center;gap:7px;font-size:.8rem;font-weight:700;">
           <span>Competência:</span>
-          <input id="agent-comp-input" value="${escape(comp)}" maxlength="7" style="width:92px;padding:7px 10px;border:1px solid var(--line);border-radius:8px;font-weight:700;" placeholder="MM/AAAA">
+          <input id="agent-comp-input" value="${escape(comp)}" maxlength="7" style="width:94px;padding:7px 10px;border:1px solid var(--line-strong);border-radius:9px;font-weight:800;background:#fff;" placeholder="MM/AAAA">
         </label>
         <button class="secondary-button" type="button" data-action="apply-agent-comp">Carregar</button>
       </div>
@@ -284,9 +730,9 @@ function gestorAgentView() {
         <small>Sincronizadas do ZGestor</small>
       </div>
       <div class="zg-kpi-card">
-        <span>Tarefas em Aberto (${escape(comp)})</span>
+        <span>Em Aberto (${escape(comp)})</span>
         <strong style="color:#b45309;">${pendentes.length}</strong>
-        <small>${entregues.length} já concluídas de ${tarefasComp.length}</small>
+        <small>${entregues.length} concluídas de ${tarefasComp.length}</small>
       </div>
       <div class="zg-kpi-card">
         <span>Vencidas / Em Atraso</span>
@@ -296,34 +742,46 @@ function gestorAgentView() {
       <div class="zg-kpi-card">
         <span>Cards "🔄 Retificar"</span>
         <strong style="color:#d97706;">${retificar.length}</strong>
-        <small>${cndsVencidas.length} CND(s) vencida(s)/pend.</small>
+        <small>${cndsCriticas.length} CND(s) vencida(s)/pend.</small>
       </div>
     </div>
 
     <div class="zg-agent-grid">
-      <!-- Painel Esquerdo: Diagnóstico & Execução Direta nas Tarefas -->
       <section class="panel">
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
-          <h2>Fila Inteligente de Tarefas (${escape(comp)})</h2>
-          <div style="display:flex;gap:6px;flex-wrap:wrap;">
-            <button type="button" class="zg-mini-btn ${state.agentFilter === 'PENDENTES' ? 'warn' : ''}" data-agent-filter="PENDENTES">Em Aberto (${pendentes.length})</button>
-            <button type="button" class="zg-mini-btn ${state.agentFilter === 'ATRASADAS' ? 'warn' : ''}" data-agent-filter="ATRASADAS">Atrasadas (${atrasadas.length})</button>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+          <h2>Fila Operacional (${escape(comp)})</h2>
+          <div style="display:flex;gap:5px;flex-wrap:wrap;">
+            <button type="button" class="zg-mini-btn ${state.agentFilter === 'PENDENTES' ? 'active' : ''}" data-agent-filter="PENDENTES">Em Aberto (${pendentes.length})</button>
+            <button type="button" class="zg-mini-btn ${state.agentFilter === 'ATRASADAS' ? 'active' : ''}" data-agent-filter="ATRASADAS">Atrasadas (${atrasadas.length})</button>
             <button type="button" class="zg-mini-btn ${state.agentFilter === 'RETIFICAR' ? 'warn' : ''}" data-agent-filter="RETIFICAR">🔄 Retificar (${retificar.length})</button>
-            <button type="button" class="zg-mini-btn ${state.agentFilter === 'ENTREGUES' ? 'warn' : ''}" data-agent-filter="ENTREGUES">Concluídas (${entregues.length})</button>
+            <button type="button" class="zg-mini-btn ${state.agentFilter === 'ENTREGUES' ? 'active' : ''}" data-agent-filter="ENTREGUES">Concluídas (${entregues.length})</button>
           </div>
         </div>
 
+        <div class="zg-filter-bar">
+          <input id="agent-search-input" type="search" value="${escape(state.agentSearch)}" placeholder="Filtrar por empresa, código, CNPJ ou obrigação...">
+          <select id="agent-dept-select">
+            <option value="TODOS" ${state.agentDept === 'TODOS' ? 'selected' : ''}>Todos os Setores</option>
+            <option value="FISCAL" ${state.agentDept === 'FISCAL' ? 'selected' : ''}>Setor Fiscal</option>
+            <option value="CONTABIL" ${state.agentDept === 'CONTABIL' ? 'selected' : ''}>Setor Contábil</option>
+            <option value="PESSOAL" ${state.agentDept === 'PESSOAL' ? 'selected' : ''}>DP / Pessoal</option>
+            <option value="SOCIETARIO" ${state.agentDept === 'SOCIETARIO' ? 'selected' : ''}>Societário</option>
+          </select>
+        </div>
+
         ${tarefasComp.length === 0 ? `
-          <div style="padding:20px;text-align:center;color:var(--muted);font-size:.86rem;">
-            Nenhuma tarefa encontrada na competência ${escape(comp)}. Abra o Zioto Gestor para gerar a rotina mensal ou crie uma tarefa ao lado!
+          <div class="empty-state" style="margin-top:10px;">
+            <h3>Nenhuma tarefa na competência ${escape(comp)}</h3>
+            <p>Abra o Zioto Gestor para gerar o pacote mensal ou lance uma tarefa avulsa no formulário ao lado.</p>
           </div>
         ` : listaExibida.length === 0 ? `
-          <div style="padding:20px;text-align:center;color:var(--muted);font-size:.86rem;">
-            Nenhum registro neste filtro para ${escape(comp)}.
+          <div class="empty-state" style="margin-top:10px;">
+            <h3>Nenhum item encontrado neste filtro</h3>
+            <p>Ajuste o filtro de status, setor ou busca acima.</p>
           </div>
         ` : `
           <div class="zg-action-list">
-            ${listaExibida.slice(0, 60).map(t => {
+            ${listaExibida.slice(0, 75).map(t => {
               const emp = empMap.get(t.empresa_id);
               const cod = emp ? String(emp.codigo_interno || '').replace(/^#+/, '').trim() : '';
               const nomeEmp = emp ? `${cod ? cod + ' — ' : ''}${emp.razao_social || emp.nome_fantasia}` : (t.empresa_nome || 'Empresa');
@@ -331,7 +789,7 @@ function gestorAgentView() {
                 <div class="zg-action-row">
                   <div>
                     <strong>${escape(nomeEmp)}</strong>
-                    <small>${escape(t.titulo)} • Setor ${escape(t.departamento || 'FISCAL')} • Prazo: ${formatDate(t.prazo_entrega)}</small>
+                    <small>${escape(t.titulo)} • ${escape(t.departamento || 'FISCAL')} • Prazo: ${formatDate(t.prazo_entrega)}</small>
                     ${t.precisa_retificar ? `<span class="zg-task-pill">🔄 Retificar: ${escape(t.motivo_retificacao || 'Pendente')}</span>` : ''}
                   </div>
                   <div class="zg-mini-btns">
@@ -341,7 +799,7 @@ function gestorAgentView() {
                       <button type="button" class="zg-mini-btn warn" data-zg-task="${escape(t.id)}" data-zg-op="RETIFICAR_SM">S/ Mov + Retificar</button>
                     ` : t.precisa_retificar ? `
                       <button type="button" class="zg-mini-btn" data-zg-task="${escape(t.id)}" data-zg-op="BAIXAR_RETIFICAR">✓ Já Retificada</button>
-                    ` : `<span style="font-size:.75rem;color:#10634e;font-weight:700;">✓ Entregue</span>`}
+                    ` : `<span style="font-size:.74rem;color:#059669;font-weight:800;">✓ Entregue</span>`}
                   </div>
                 </div>
               `;
@@ -350,11 +808,10 @@ function gestorAgentView() {
         `}
       </section>
 
-      <!-- Painel Direito: Comando para Criar Nova Tarefa / Solicitação Direto no ZGestor -->
       <div style="display:grid;gap:14px;">
-        <section class="panel">
-          <h2>+ Criar Tarefa / Providência no ZGestor</h2>
-          <p style="font-size:.8rem;color:var(--muted);margin:4px 0 12px;">Exemplos: após uma consulta tributária, lance imediatamente a tarefa para o Fiscal, Contábil ou DP executar no ZGestor.</p>
+        <section class="panel" id="zg-task-creator-panel">
+          <h2>+ Lançar Tarefa / Providência no ZGestor</h2>
+          <p style="font-size:.79rem;color:var(--muted);margin:4px 0 10px;">Transforme qualquer parecer ou pendência tributária em tarefa atribuída na hora dentro do Zioto Gestor.</p>
           <form id="zg-create-task-form" class="news-form">
             <label>Empresa da Carteira *
               <select name="empresa_id" required>
@@ -365,30 +822,51 @@ function gestorAgentView() {
             <div class="form-columns">
               <label>Setor Destino *
                 <select name="departamento">
-                  <option value="FISCAL">Fiscal</option>
-                  <option value="CONTABIL">Contábil</option>
-                  <option value="PESSOAL">DP / Pessoal</option>
-                  <option value="SOCIETARIO">Societário</option>
+                  <option value="FISCAL" ${state.agentPrefill.departamento === 'FISCAL' ? 'selected' : ''}>Fiscal</option>
+                  <option value="CONTABIL" ${state.agentPrefill.departamento === 'CONTABIL' ? 'selected' : ''}>Contábil</option>
+                  <option value="PESSOAL" ${state.agentPrefill.departamento === 'PESSOAL' ? 'selected' : ''}>DP / Pessoal</option>
+                  <option value="SOCIETARIO" ${state.agentPrefill.departamento === 'SOCIETARIO' ? 'selected' : ''}>Societário</option>
                 </select>
               </label>
               <label>Prazo de Entrega *
                 <input type="date" name="prazo_entrega" value="${dateKey(new Date(Date.now() + 5 * 86400000))}" required>
               </label>
             </div>
-            <label>Título da Tarefa / Análise Tributária *
-              <input name="titulo" required maxlength="180" placeholder="Ex: Revisar aproveitamento de crédito PIS/COFINS ou retificar DeSTDA">
+            <label>Título da Tarefa / Providência *
+              <input name="titulo" required maxlength="180" value="${escape(state.agentPrefill.titulo)}" placeholder="Ex: Segregar receita monofásica PIS/COFINS ou retificar PGDAS">
             </label>
-            <label>Orientação / Base Legal para o Colaborador
-              <textarea name="descricao" rows="3" maxlength="1500" placeholder="Descreva a fundamentação ou providência prática..."></textarea>
+            <label>Fundamentação Legal / Orientação para a Equipe
+              <textarea name="descricao" rows="3" maxlength="1500" placeholder="Artigos aplicáveis e instrução prática...">${escape(state.agentPrefill.descricao)}</textarea>
             </label>
-            <button class="primary-button" type="submit">${icon('plus', 17)} Lançar Tarefa Direto no ZGestor</button>
+            <button class="primary-button" type="submit">${icon('plus', 16)} Gravar Tarefa no Zioto Gestor</button>
           </form>
         </section>
 
+        ${cndsCriticas.length ? `
+          <section class="panel" style="border-color:#fecaca;background:#fff1f2;">
+            <h2 style="font-size:.92rem;color:#991b1b;">⚠️ Radar de CNDs Vencidas / Com Pendência (${cndsCriticas.length})</h2>
+            <div style="display:grid;gap:6px;margin-top:8px;max-height:175px;overflow-y:auto;">
+              ${cndsCriticas.slice(0, 12).map(c => {
+                const emp = empMap.get(c.empresa_id);
+                const nome = emp ? (emp.razao_social || emp.nome_fantasia) : 'Empresa';
+                return `
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;background:#fff;padding:7px 10px;border-radius:9px;border:1px solid #fecdd3;font-size:.76rem;">
+                    <div>
+                      <strong style="color:#0f172a;">${escape(nome)}</strong>
+                      <div style="color:#be123c;">CND ${escape(c.esfera || c.orgao || 'Fiscal')} • Venc: ${formatDate(c.data_vencimento)}</div>
+                    </div>
+                    <button type="button" class="zg-mini-btn" data-cnd-emp="${escape(c.empresa_id || '')}" data-cnd-org="${escape(c.esfera || c.orgao || 'Fiscal')}">+ Criar Tarefa</button>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          </section>
+        ` : ''}
+
         ${state.agentLogs.length ? `
-          <section class="panel" style="background:#f4faf6;border-color:#b2d7c5;">
-            <h2 style="font-size:.95rem;">Últimas Ações Executadas pelo Cérebro no ZGestor</h2>
-            <ul style="margin:8px 0 0;padding-left:18px;font-size:.8rem;color:#14532d;display:grid;gap:4px;">
+          <section class="panel" style="background:#ecfdf5;border-color:#a7f3d0;">
+            <h2 style="font-size:.9rem;color:#065f46;">Últimas Ações Gravadas no ZGestor</h2>
+            <ul style="margin:8px 0 0;padding-left:18px;font-size:.78rem;color:#065f46;display:grid;gap:4px;">
               ${state.agentLogs.slice(0, 6).map(l => `<li>${escape(l)}</li>`).join('')}
             </ul>
           </section>
@@ -397,43 +875,82 @@ function gestorAgentView() {
     </div>`;
 }
 
+// =========================================================================
+// RENDERIZAÇÃO DAS CONSULTAS COM AÇÕES DE PARECER / WHATSAPP / TAREFA ZGESTOR
+// =========================================================================
 function answerDetails(title, glyph, entries, emptyText) {
-  return `<details class="answer-detail"><summary>${icon(glyph, 17)} <span>${title}</span> ${icon('down', 16)}</summary>${entries.length ? entries.map(entry => `<div class="source-text"><strong>${escape(entry.file)}${entry.article ? ` · ${escape(entry.article)}` : ''}</strong>${entry.status ? `<small class="source-meta">${escape([entry.status, entry.version].filter(Boolean).join(' · '))}</small>` : ''}<p>${escape(entry.text)}</p>${evidenceLink(entry)}${entry.origin ? external(entry.origin, 'Origem do arquivo') : ''}</div>`).join('') : `<p>${emptyText}</p>`}</details>`;
+  return `<details class="answer-detail"><summary>${icon(glyph, 16)} <span>${title} (${entries.length})</span> ${icon('down', 15)}</summary>${entries.length ? entries.map(entry => `<div class="source-text"><strong>${escape(entry.file)}${entry.article ? ` · ${escape(entry.article)}` : ''}</strong>${entry.status ? `<small class="source-meta">${escape([entry.status, entry.version].filter(Boolean).join(' · '))}</small>` : ''}<p>${escape(entry.text)}</p>${evidenceLink(entry)}${entry.origin ? external(entry.origin, 'Origem do arquivo') : ''}</div>`).join('') : `<p>${emptyText}</p>`}</details>`;
 }
 
 function chatTurn(turn) {
-  const attachments = (turn.attachments || []).map(file => `<span class="file-chip">${icon('clip', 14)} ${escape(file.name)}</span>`).join('');
+  const attachments = (turn.attachments || []).map(file => `<span class="file-chip">${icon('clip', 13)} ${escape(file.name)}</span>`).join('');
   const clientCtx = turn.clientContext || turn.answer?.clientContext || '';
-  return `<article class="turn">
+  return `<article class="turn" data-turn-id="${escape(turn.id)}">
     <div class="user-message">
-      <span class="message-area">${escape(areaById(turn.area)?.tag || 'Todas as Pastas')}</span>
-      ${clientCtx ? `<div style="font-size:.73rem;font-weight:700;color:#1e3a8a;margin-top:3px;">🏢 ${escape(clientCtx)}</div>` : ''}
+      <span class="message-area">${escape(areaById(turn.area)?.tag || 'Consulta')}</span>
+      ${clientCtx ? `<div style="font-size:.73rem;font-weight:700;color:#fde68a;margin-top:5px;">🏢 ${escape(clientCtx)}</div>` : ''}
       <p>${escape(turn.question)}</p>
       ${attachments ? `<div class="file-chips">${attachments}</div>` : ''}
     </div>
-    <div class="assistant-message"><div class="answer-author"><span class="tile-icon tone-0">${icon('logo', 19)}</span><strong>Cérebro Tributário Zioto</strong></div>
-      <div class="answer-body"><h3>Resposta Fundamentada</h3><p>${escape(turn.answer.text)}</p>
-      ${turn.answer.objectiveSource ? evidenceLink(turn.answer.objectiveSource) : ''}
-      ${turn.answer.sourceStatus === 'unavailable' ? '<small>As fontes oficiais externas ficaram indisponíveis nesta consulta (respondido pela base local de 37 mil artigos).</small>' : turn.answer.sourceStatus === 'partial' ? '<small>Algumas buscas externas oscilaram; base local consultada normalmente.</small>' : ''}
-      ${turn.answer.unreadable ? '<small>Há documentos locais que não puderam ser lidos.</small>' : ''}
-      ${(turn.attachments || []).some(file => /\.(png|jpe?g)$/i.test(file.name)) ? '<small>Imagens foram guardadas com a consulta. A busca usa anexos com texto extraível.</small>' : ''}
-      ${answerDetails('Fundamentação Legal na Íntegra', 'book', turn.answer.legalBasis || [], 'Nenhum artigo vinculado a esta resposta.')}
-      ${answerDetails('Soluções de Consulta e Jurisprudência Vinculada (COSIT / SEFAZ-MG / STJ)', 'file', turn.answer.formalConsultations || [], 'Nenhuma consulta formal ou jurisprudência vinculada a esta resposta.')}</div>
-    </div></article>`;
+
+    <div class="assistant-message">
+      <div class="answer-header-row">
+        <div class="answer-author">
+          <span class="tile-icon tone-6" style="width:30px;height:30px;">${icon('logo', 17)}</span>
+          <div>
+            <strong>Parecer Zioto Cérebro</strong>
+            <div style="font-size:.7rem;color:var(--muted);">${dateTime(turn.createdAt || new Date().toISOString())}</div>
+          </div>
+        </div>
+        <div class="answer-toolbar">
+          <button type="button" class="answer-tool-btn" data-turn-action="copy" data-turn="${escape(turn.id)}" title="Copiar resposta completa">${icon('copy', 13)} Copiar</button>
+          <button type="button" class="answer-tool-btn whatsapp" data-turn-action="whatsapp" data-turn="${escape(turn.id)}" title="Copiar orientação formatada para WhatsApp do cliente">💬 WhatsApp Cliente</button>
+          <button type="button" class="answer-tool-btn" data-turn-action="print" data-turn="${escape(turn.id)}" title="Imprimir ou salvar Parecer Técnico em PDF">${icon('print', 13)} Parecer PDF</button>
+          <button type="button" class="answer-tool-btn task-btn" data-turn-action="task" data-turn="${escape(turn.id)}" title="Transformar esta análise em tarefa no Zioto Gestor">⚡ Gerar Tarefa ZGestor</button>
+        </div>
+      </div>
+
+      <div class="answer-body">
+        <h3>Orientação Fundamentada</h3>
+        <p>${escape(turn.answer.text)}</p>
+        ${turn.answer.objectiveSource ? evidenceLink(turn.answer.objectiveSource) : ''}
+        ${turn.answer.sourceStatus === 'unavailable' ? '<small>Fontes externas temporariamente offline — consulta respondida integralmente pela base local indexada (37.112 artigos).</small>' : turn.answer.sourceStatus === 'partial' ? '<small>Algumas fontes externas oscilaram; base local consultada normalmente.</small>' : ''}
+        ${turn.answer.unreadable ? '<small>Há documentos locais que não puderam ser lidos.</small>' : ''}
+        ${answerDetails('Dispositivos Legais Citados na Íntegra', 'book', turn.answer.legalBasis || [], 'Nenhum artigo vinculado a esta resposta.')}
+        ${answerDetails('Soluções de Consulta COSIT, SEFAZ/MG & Jurisprudência STJ', 'file', turn.answer.formalConsultations || [], 'Nenhuma consulta formal ou jurisprudência vinculada a esta resposta.')}
+      </div>
+    </div>
+  </article>`;
 }
 
 function chat() {
   const conversation = state.conversations.find(item => item.id === state.conversation);
-  const area = areaById(state.area);
-  const turns = conversation?.turns.filter(turn => turn.area === state.area) || [];
-  const history = state.conversations.filter(item => item.area === state.area && isAreaConversation(item)).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-  return `${backToAreas()}<div class="page-heading heading-with-action"><div><span class="tile-icon tone-${areas.indexOf(area)}">${icon(area.icon)}</span><h1>${escape(area.name)}</h1><p>${escape(area.description)}</p></div>${conversation ? '<button class="secondary-button" data-action="new-area">+ Nova consulta nesta área</button>' : ''}</div>
-    ${suggestions()}<section class="area-history"><h2>Histórico desta área</h2>${history.length ? `<div class="area-history-list">${history.map(item => `<button class="secondary-button" data-conversation="${escape(item.id)}" aria-pressed="${item.id === state.conversation}">${escape(item.title)}</button>`).join('')}</div>` : '<p>Nenhuma consulta salva nesta área.</p>'}</section>
+  const area = areaById(state.area) || legislativeAreas[0];
+  const turns = conversation?.turns.filter(turn => turn.area === area.id) || [];
+  const history = state.conversations.filter(item => item.area === area.id && isAreaConversation(item)).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  const isFav = conversation && favIds.has(conversation.id);
+  return `${backToAreas()}
+    <div class="page-heading heading-with-action">
+      <div>
+        <span class="tile-icon tone-${Math.max(0, areas.indexOf(area))}">${icon(area.icon)}</span>
+        <h1>${escape(area.name)}</h1>
+        <p>${escape(area.description)}</p>
+      </div>
+      <div class="page-actions">
+        ${conversation ? `<button class="secondary-button" type="button" data-fav-conv="${escape(conversation.id)}">${isFav ? '★ Favoritada' : '☆ Favoritar consulta'}</button>` : ''}
+        ${conversation ? '<button class="primary-button" type="button" data-action="new-area">+ Nova consulta nesta área</button>' : ''}
+      </div>
+    </div>
+    ${suggestions()}
+    <section class="area-history">
+      <h2>Consultas recentes em ${escape(area.tag)}</h2>
+      ${history.length ? `<div class="area-history-list">${history.slice(0, 12).map(item => `<button class="secondary-button" type="button" data-conversation="${escape(item.id)}" aria-pressed="${item.id === state.conversation}">${favIds.has(item.id) ? '★ ' : ''}${escape(item.title)}</button>`).join('')}</div>` : '<p>Nenhuma consulta anterior salva nesta área. Digite sua dúvida no campo abaixo.</p>'}
+    </section>
     ${turns.length ? `<div class="turns" id="conversation-turns" aria-label="Mensagens da consulta">${turns.map(chatTurn).join('')}</div>` : ''}`;
 }
 
 function backToAreas() {
-  return `<button class="text-button back-areas" data-action="new"><span aria-hidden="true">←</span> Voltar para Áreas do Cérebro</button>`;
+  return `<button class="text-button back-areas" type="button" data-action="new"><span aria-hidden="true">←</span> Voltar ao Painel Principal do Cérebro</button>`;
 }
 
 function legacyChat() {
@@ -442,7 +959,7 @@ function legacyChat() {
 }
 
 function newsCard(item) {
-  return `<article class="news-card ${item.pinned ? 'pinned' : ''}"><div class="news-meta"><span class="scope-tag ${item.scope === 'Reforma' ? 'scope-reform' : item.scope === 'MG' ? 'scope-mg' : ''}">${escape(item.scope)}</span><time datetime="${escape(item.date)}">${formatDate(item.date)}</time><span>${escape(item.source || 'Aviso interno')}</span></div><h3>${escape(item.title)}</h3>${item.summary ? `<p>${escape(item.summary)}</p>` : ''}<div class="news-card-actions">${external(item.url, 'Ler no portal')}${state.admin.authenticated ? `<button class="text-button pin-button" type="button" data-pin="${escape(item.id)}" aria-pressed="${item.pinned}">${icon('pin', 16)} ${item.pinned ? 'Desafixar alerta' : 'Fixar Alerta Importante'}</button>` : ''}</div></article>`;
+  return `<article class="news-card ${item.pinned ? 'pinned' : ''}"><div class="news-meta"><span class="scope-tag ${item.scope === 'Reforma' ? 'scope-reform' : item.scope === 'MG' ? 'scope-mg' : ''}">${escape(item.scope)}</span><time datetime="${escape(item.date)}">${formatDate(item.date)}</time><span>${escape(item.source || 'Comunicado Zioto')}</span></div><h3>${escape(item.title)}</h3>${item.summary ? `<p>${escape(item.summary)}</p>` : ''}<div class="news-card-actions">${external(item.url, 'Abrir publicação oficial')}${state.admin.authenticated ? `<button class="text-button pin-button" type="button" data-pin="${escape(item.id)}" aria-pressed="${item.pinned}">${icon('pin', 15)} ${item.pinned ? 'Desafixar alerta' : 'Fixar Alerta'}</button>` : ''}</div></article>`;
 }
 
 function empty(title, description, glyph) {
@@ -456,34 +973,30 @@ function news() {
   const daily = ordered.filter(item => !item.pinned && item.date === today);
   const weekly = ordered.filter(item => !item.pinned && item.date >= start && item.date < today);
   const other = ordered.filter(item => !item.pinned && (item.date < start || item.date > today));
-  const section = (title, glyph, items, titleEmpty, desc) => `<section class="news-section"><h2>${icon(glyph, 19)} ${title}</h2>${items.length ? `<div class="news-grid">${items.map(newsCard).join('')}</div>` : empty(titleEmpty, desc, glyph)}</section>`;
-  return `<div class="page-heading heading-with-action"><div><span class="tile-icon tone-0">${icon('news')}</span><h1>Mural de Notícias Fiscais</h1><p>Atualizações automáticas da Receita Federal, SEFAZ/MG, CFC, Portal Contábeis e Reforma Tributária.</p></div><div class="page-actions">${state.admin.authenticated ? `<button class="secondary-button" data-action="register-news">${icon('plus', 18)} Cadastrar notícia</button>` : ''}<button class="primary-button" data-action="refresh-news" ${newsPending ? 'disabled' : ''}>Atualizar Agora</button></div></div>
-  <p class="news-status" role="status">${newsPending ? 'Consultando portais oficiais (RFB, SEF/MG, CFC, Contábeis)…' : newsReport ? `Última consulta: ${dateTime(newsReport.checkedAt)}. ${newsReport.sources.filter(source => source.ok).length}/${newsReport.sources.length} fontes responderam.` : ''}</p>
-  ${pinned.length ? section('Alertas Importantes', 'pin', pinned) : ''}
-  ${section('Notícias do Dia', 'news', daily, 'Nenhuma notícia hoje', 'Publicações com a data de hoje aparecem aqui.')}
-  ${section('Destaques da Semana', 'clock', weekly, 'Nenhum destaque nesta semana', 'Publicações dos seis dias anteriores aparecem aqui.')}
-  ${other.length ? `<details class="news-archive"><summary>Demais notícias (${other.length})</summary><div class="news-grid">${other.map(newsCard).join('')}</div></details>` : ''}`;
+  const section = (title, glyph, items, titleEmpty, desc) => `<section class="news-section"><h2>${icon(glyph, 18)} ${title}</h2>${items.length ? `<div class="news-grid">${items.map(newsCard).join('')}</div>` : empty(titleEmpty, desc, glyph)}</section>`;
+  return `${backToAreas()}<div class="page-heading heading-with-action"><div><span class="tile-icon tone-1">${icon('news')}</span><h1>Mural de Notícias Fiscais</h1><p>Monitoramento automático da Receita Federal, SEFAZ/MG, CFC, Portal Contábeis e Reforma Tributária.</p></div><div class="page-actions">${state.admin.authenticated ? `<button class="secondary-button" type="button" data-action="register-news">${icon('plus', 16)} Cadastrar comunicado</button>` : ''}<button class="primary-button" type="button" data-action="refresh-news" ${newsPending ? 'disabled' : ''}>Buscar Atualizações Oficiais</button></div></div>
+  <p class="news-status" role="status">${newsPending ? 'Consultando portais oficiais (RFB, SEF/MG, CFC, Contábeis)…' : newsReport ? `Última varredura: ${dateTime(newsReport.checkedAt)} • ${newsReport.sources.filter(source => source.ok).length}/${newsReport.sources.length} portais responderam.` : ''}</p>
+  ${pinned.length ? section('Alertas Fixados pela Diretoria', 'pin', pinned) : ''}
+  ${section('Publicações de Hoje', 'news', daily, 'Nenhuma publicação com data de hoje', 'Clique em "Buscar Atualizações Oficiais" para varrer os portais.')}
+  ${section('Destaques dos Últimos 7 Dias', 'clock', weekly, 'Nenhum destaque recente', 'Publicações da última semana aparecem aqui.')}
+  ${other.length ? `<details class="news-archive"><summary>Arquivo anterior (${other.length} publicações)</summary><div class="news-grid">${other.map(newsCard).join('')}</div></details>` : ''}`;
 }
 
 function modelOptions(models) {
-  return `<option value="">Modelo padrão deste tipo</option>${models.map(model => `<option value="${escape(model.name)}" ${model.name === contract.name ? 'selected' : ''}>${escape(model.name)}</option>`).join('')}`;
+  return `<option value="">Modelo padrão Zioto Contabilidade</option>${models.map(model => `<option value="${escape(model.name)}" ${model.name === contract.name ? 'selected' : ''}>${escape(model.name)}</option>`).join('')}`;
 }
 
 function contractView() {
-  zgDb = lerBancoZGestor();
-  const empresas = [...(zgDb.empresas || [])]
-    .filter(e => e.status === 'ATIVA' || e.status === 'EM_ONBOARDING')
-    .sort((a, b) => String(a.razao_social || a.nome_fantasia || '').localeCompare(String(b.razao_social || b.nome_fantasia || ''), 'pt-BR'));
-
+  const empresas = listarEmpresasAtivasOrdenadas();
   const type = contractTypes[contract.type];
   const models = state.folders[contractsFolder] || [];
   const draft = contract.edited ? contract.draft : generateContract(type, contract.values, contract.template);
-  return `${backToAreas()}<div class="page-heading"><span class="tile-icon tone-6">${icon('signature')}</span><h1>Contratos Integrados ao ZGestor</h1><p>Puxe automaticamente os dados cadastrais de qualquer cliente do ZGestor e exporte em Word (.docx) ou PDF.</p></div>
-    <div class="contract-layout"><section class="panel contract-settings"><h2>Configuração &amp; Dados</h2>
+  return `${backToAreas()}<div class="page-heading"><span class="tile-icon tone-6">${icon('signature')}</span><h1>Contratos Integrados à Carteira Zioto</h1><p>Selecione qualquer empresa ativa do ZGestor para preencher automaticamente qualificação, CNPJ, endereço e honorários.</p></div>
+    <div class="contract-layout"><section class="panel contract-settings"><h2>Dados Contratuais</h2>
     <div class="zg-client-banner">
-      <label style="display:grid;gap:5px;font-weight:700;">
-        <span>🏢 Preencher automaticamente com Empresa do ZGestor:</span>
-        <select id="contract-zgestor-empresa" style="padding:7px 9px;border-radius:7px;border:1px solid #93c5fd;background:#fff;font-weight:650;">
+      <label style="display:grid;gap:6px;font-weight:800;">
+        <span>🏢 Puxar cadastro automático do Zioto Gestor:</span>
+        <select id="contract-zgestor-empresa" style="padding:8px 10px;border-radius:8px;border:1px solid #818cf8;background:#fff;font-weight:700;color:#0f172a;">
           <option value="">— Escolher empresa da carteira (${empresas.length}) —</option>
           ${empresas.map(e => {
             const cod = String(e.codigo_interno || '').replace(/^#+/, '').trim();
@@ -492,51 +1005,51 @@ function contractView() {
         </select>
       </label>
     </div>
-    <form id="contract-form" class="news-form"><label>Tipo de contrato<select id="contract-type">${Object.entries(contractTypes).map(([id, entry]) => `<option value="${id}" ${id === contract.type ? 'selected' : ''}>${escape(entry.name)}</option>`).join('')}</select></label>
-    <label>Modelo base<select id="contract-model">${modelOptions(models)}</select></label>
-    <small id="model-hint" ${models.length ? 'hidden' : ''}>Adicione modelos próprios (.docx/.txt/.md) na pasta Contratos em Base Legal &amp; Curadoria.</small>
+    <form id="contract-form" class="news-form"><label>Modalidade de instrumento<select id="contract-type">${Object.entries(contractTypes).map(([id, entry]) => `<option value="${id}" ${id === contract.type ? 'selected' : ''}>${escape(entry.name)}</option>`).join('')}</select></label>
+    <label>Modelo base do escritório<select id="contract-model">${modelOptions(models)}</select></label>
+    <small id="model-hint" ${models.length ? 'hidden' : ''}>Você também pode subir modelos próprios (.docx/.txt/.md) em Acervo &amp; Curadoria → Contratos.</small>
     <div class="contract-fields">${contractFields(type).map(([key, label, multiline]) => `<label ${multiline ? 'class="wide"' : ''}>${escape(label)}${multiline ? `<textarea name="${key}" rows="2" maxlength="3000">${escape(contract.values[key])}</textarea>` : `<input name="${key}" value="${escape(contract.values[key])}" maxlength="600">`}</label>`).join('')}</div>
-    <button class="primary-button" type="submit">${icon('signature', 18)} Gerar minuta</button></form></section>
-    <section class="panel contract-preview"><h2>Minuta Gerada</h2><textarea id="contract-draft" aria-label="Minuta editável" maxlength="100000">${escape(draft)}</textarea>
-    <div class="page-actions"><button class="secondary-button" data-action="copy-contract">Copiar Texto</button><button class="primary-button" data-action="word-contract">${icon('download', 16)} Exportar Word (.docx)</button><button class="secondary-button" data-action="print-contract">Imprimir / Salvar PDF</button></div></section></div>`;
+    <button class="primary-button" type="submit">${icon('signature', 17)} Atualizar Minuta</button></form></section>
+    <section class="panel contract-preview"><h2>Minuta Pronta para Revisão</h2><textarea id="contract-draft" aria-label="Minuta editável" maxlength="100000">${escape(draft)}</textarea>
+    <div class="page-actions"><button class="secondary-button" type="button" data-action="copy-contract">${icon('copy', 15)} Copiar Texto</button><button class="primary-button" type="button" data-action="word-contract">${icon('download', 15)} Baixar Word (.docx)</button><button class="secondary-button" type="button" data-action="print-contract">${icon('print', 15)} Imprimir / Salvar PDF</button></div></section></div>`;
 }
 
 function library() {
   if (!state.admin.authenticated) return adminGate();
   const active = curationAreas.find(area => area.id === state.folder);
   const files = state.folders[active.id] || [];
-  return `<div class="page-heading heading-with-action"><div><span class="tile-icon tone-0">${icon('folder')}</span><h1>Base Legal &amp; Curadoria</h1><p>Gerencie documentos, modelos de contrato e consulte as 13.320 fontes legais indexadas.</p></div><div class="page-actions"><button class="secondary-button" data-action="refresh">${icon('folder', 17)} Atualizar pastas</button></div></div>
-  <section class="panel index-summary"><h2>Índice legal ativo</h2><p>${indexInfo ? `${indexInfo.sources.toLocaleString('pt-BR')} fontes · ${indexInfo.articles.toLocaleString('pt-BR')} artigos · ${indexInfo.precedents.toLocaleString('pt-BR')} precedentes do STJ` : 'Carregando índice…'}</p></section>
-  <div class="curation-layout"><nav class="folder-list panel" aria-label="Áreas do acervo"><h2>Áreas do acervo</h2>${curationAreas.map(area => {
+  return `${backToAreas()}<div class="page-heading heading-with-action"><div><span class="tile-icon tone-0">${icon('folder')}</span><h1>Acervo Legal &amp; Curadoria Zioto</h1><p>Gerencie manuais internos do escritório, modelos de contrato e inspecione as 13.320 normas indexadas.</p></div><div class="page-actions"><button class="secondary-button" type="button" data-action="refresh">${icon('folder', 16)} Sincronizar pastas</button></div></div>
+  <section class="panel index-summary"><h2>Motor SQLite FTS5 Ativo</h2><p>${indexInfo ? `${indexInfo.sources.toLocaleString('pt-BR')} fontes normativas · ${indexInfo.articles.toLocaleString('pt-BR')} artigos indexados · ${indexInfo.precedents.toLocaleString('pt-BR')} precedentes do STJ` : 'Carregando índice…'}</p></section>
+  <div class="curation-layout"><nav class="folder-list panel" aria-label="Áreas do acervo"><h2>Pastas Temáticas</h2>${curationAreas.map(area => {
     const count = (state.folders[area.id]?.length || 0) + (indexInfo?.importedByArea?.[area.id] || 0);
-    return `<button data-folder="${area.id}" ${area.id === active.id ? 'aria-current="true"' : ''}>${icon(area.icon, 17)}<span>${escape(area.name)}</span><span class="folder-count">${count.toLocaleString('pt-BR')}</span></button>`;
+    return `<button type="button" data-folder="${area.id}" ${area.id === active.id ? 'aria-current="true"' : ''}>${icon(area.icon, 16)}<span>${escape(area.name)}</span><span class="folder-count">${count.toLocaleString('pt-BR')}</span></button>`;
   }).join('')}</nav>
   <section class="panel folder-panel" aria-labelledby="folder-title"><div class="folder-heading"><h2 id="folder-title">${escape(active.name)}</h2></div>
-  ${active.id !== 'stj' ? `<div class="folder-heading"><h3>Documentos próprios do escritório nesta área</h3><code>./base_legislacao/${active.id}/</code></div>
-  <form id="upload-form" class="upload-form"><label for="library-file">Adicionar documento</label><div><input id="library-file" name="file" type="file" accept=".pdf,.txt,.md,.docx" required><button class="primary-button" type="submit">${icon('upload', 17)} Enviar arquivo</button></div><small>PDF, TXT, MD ou DOCX · até 10 MB</small></form>
-  ${files.length ? `<ul class="documents">${files.map(file => `<li>${icon('file', 19)}<span><strong>${escape(file.name)}</strong><small>${sizeLabel(file.size)} · ${dateTime(file.updatedAt)}</small></span><a class="icon-button" href="./api/folders/${active.id}/download?name=${escape(encodeURIComponent(file.name))}" title="Baixar arquivo" aria-label="Baixar ${escape(file.name)}">${icon('download', 18)}</a></li>`).join('')}</ul>` : '<p class="catalog-note">Nenhum documento extra adicionado diretamente à pasta.</p>'}` : ''}
+  ${active.id !== 'stj' ? `<div class="folder-heading"><h3 style="font-size:.86rem;">Arquivos próprios da Zioto Contabilidade nesta pasta</h3><code>./base_legislacao/${active.id}/</code></div>
+  <form id="upload-form" class="upload-form"><label for="library-file">Adicionar PDF, DOCX, TXT ou MD ao acervo</label><div><input id="library-file" name="file" type="file" accept=".pdf,.txt,.md,.docx" required><button class="primary-button" type="submit">${icon('upload', 16)} Incluir no Acervo</button></div><small>Os arquivos enviados passam a compor automaticamente as respostas desta área (máx. 10 MB).</small></form>
+  ${files.length ? `<ul class="documents">${files.map(file => `<li>${icon('file', 18)}<span><strong>${escape(file.name)}</strong><small>${sizeLabel(file.size)} · ${dateTime(file.updatedAt)}</small></span><a class="icon-button" href="./api/folders/${active.id}/download?name=${escape(encodeURIComponent(file.name))}" title="Baixar arquivo" aria-label="Baixar ${escape(file.name)}">${icon('download', 17)}</a></li>`).join('')}</ul>` : '<p class="catalog-note">Nenhum documento personalizado adicionado ainda nesta pasta.</p>'}` : ''}
   ${active.id !== contractsFolder ? importedCatalog() : ''}
   </section></div>
-  <section class="panel news-form-panel" id="news-form-panel" aria-labelledby="news-form-heading"><h2 id="news-form-heading">Cadastrar alerta fiscal no mural</h2><form id="news-form" class="news-form"><label>Título<input name="title" maxlength="180" required></label><div class="form-columns"><label>Data<input name="date" type="date" value="${dateKey(new Date())}" required></label><label>Esfera<select name="scope"><option>Federal</option><option>MG</option><option>Reforma</option></select></label></div><label>Resumo prático para o escritório<textarea name="summary" rows="4" maxlength="2000" required></textarea></label><label class="checkbox-label"><input name="pinned" type="checkbox"> Fixar Alerta Importante</label><button class="primary-button" type="submit">${icon('plus', 18)} Cadastrar notícia</button></form></section>`;
+  <section class="panel news-form-panel" id="news-form-panel" aria-labelledby="news-form-heading"><h2 id="news-form-heading">Publicar Comunicado ou Alerta Fiscal Interno</h2><form id="news-form" class="news-form"><label>Título do alerta<input name="title" maxlength="180" required></label><div class="form-columns"><label>Data<input name="date" type="date" value="${dateKey(new Date())}" required></label><label>Esfera<select name="scope"><option>Federal</option><option>MG</option><option>Reforma</option></select></label></div><label>Orientação prática para os departamentos<textarea name="summary" rows="4" maxlength="2000" required></textarea></label><label class="checkbox-label"><input name="pinned" type="checkbox"> Fixar no topo do Mural Fiscal</label><button class="primary-button" type="submit">${icon('plus', 16)} Publicar no Mural</button></form></section>`;
 }
 
 function importedCatalog() {
-  return `<section class="imported-catalog" aria-labelledby="imported-title"><h3 id="imported-title">Fontes-Leis vinculadas</h3>
-    <form id="catalog-search" class="catalog-search"><input type="search" name="q" value="${escape(catalogSearch)}" aria-label="Buscar fonte vinculada" placeholder="Título ou número da norma (ex: LC 214, 123, RICMS)" maxlength="120"><button class="secondary-button" type="submit">Buscar</button></form>
+  return `<section class="imported-catalog" aria-labelledby="imported-title"><h3 id="imported-title" style="font-size:.9rem;">Normas Oficiais Indexadas nesta Área</h3>
+    <form id="catalog-search" class="catalog-search"><input type="search" name="q" value="${escape(catalogSearch)}" aria-label="Buscar fonte vinculada" placeholder="Filtrar norma (ex: LC 123, LC 214, Decreto 48.589, IN 2110)..." maxlength="120"><button class="secondary-button" type="submit">Filtrar</button></form>
     <div id="catalog-results">${catalogContents()}</div></section>`;
 }
 
 function catalogContents() {
-  if (!catalogResult) return '<p class="catalog-note" role="status">Carregando fontes vinculadas…</p>';
+  if (!catalogResult) return '<p class="catalog-note" role="status">Carregando normas indexadas…</p>';
   if (catalogResult.error) return `<p class="catalog-note" role="alert">${escape(catalogResult.error)}</p>`;
   const { total, rows, page, pageSize } = catalogResult;
-  if (!total) return '<p class="catalog-note" role="status">Nenhuma fonte vinculada encontrada.</p>';
+  if (!total) return '<p class="catalog-note" role="status">Nenhuma norma encontrada para este termo.</p>';
   const pages = Math.ceil(total / pageSize);
-  return `<p class="catalog-note" role="status">${total.toLocaleString('pt-BR')} fontes vinculadas</p>
+  return `<p class="catalog-note" role="status">${total.toLocaleString('pt-BR')} normas localizadas</p>
     <ul class="documents catalog-documents">${rows.map(file => {
-      const detail = file.status === 'Revogada' ? 'fora da busca por vigência' : file.chunks ? `${file.chunks.toLocaleString('pt-BR')} trechos indexados` : 'sem trechos para citação';
-      return `<li>${icon('file', 19)}<span><strong>${escape(file.title)}</strong><small>${escape(file.status)} · ${detail}</small><small>${escape(file.path)}</small></span><a class="icon-button" href="./api/sources/${file.id}" title="Baixar arquivo" aria-label="Baixar ${escape(file.title)}">${icon('download', 18)}</a></li>`;
-    }).join('')}</ul>${pages > 1 ? `<div class="page-actions catalog-pagination"><button class="secondary-button" data-catalog-page="${page - 1}" ${page === 1 ? 'disabled' : ''}>Anterior</button><span>Página ${page} de ${pages}</span><button class="secondary-button" data-catalog-page="${page + 1}" ${page === pages ? 'disabled' : ''}>Próxima</button></div>` : ''}`;
+      const detail = file.status === 'Revogada' ? 'fora da busca por vigência' : file.chunks ? `${file.chunks.toLocaleString('pt-BR')} artigos/trechos indexados` : 'sem trechos para citação';
+      return `<li>${icon('file', 18)}<span><strong>${escape(file.title)}</strong><small>${escape(file.status)} · ${detail}</small><small>${escape(file.path)}</small></span><a class="icon-button" href="./api/sources/${file.id}" title="Baixar norma original" aria-label="Baixar ${escape(file.title)}">${icon('download', 17)}</a></li>`;
+    }).join('')}</ul>${pages > 1 ? `<div class="page-actions catalog-pagination"><button class="secondary-button" type="button" data-catalog-page="${page - 1}" ${page === 1 ? 'disabled' : ''}>Anterior</button><span style="font-size:.8rem;font-weight:700;">Página ${page} de ${pages}</span><button class="secondary-button" type="button" data-catalog-page="${page + 1}" ${page === pages ? 'disabled' : ''}>Próxima</button></div>` : ''}`;
 }
 
 async function loadCatalog(page = 1) {
@@ -557,27 +1070,39 @@ async function loadCatalog(page = 1) {
 
 function adminGate() {
   const { canSetup } = state.admin;
-  return `<div class="page-heading"><span class="tile-icon tone-0">${icon('lock')}</span><h1>Base Legal &amp; Curadoria</h1><p>Acesso administrativo restrito a Administradores</p></div>
-    <section class="panel admin-panel"><h2>${canSetup ? 'Criar senha administrativa' : 'Entrar na curadoria'}</h2><form id="admin-form" class="news-form">
+  return `${backToAreas()}<div class="page-heading"><span class="tile-icon tone-0">${icon('lock')}</span><h1>Acervo &amp; Curadoria</h1><p>Acesso administrativo restrito a sócios/administradores</p></div>
+    <section class="panel admin-panel" style="max-width:430px;"><h2>${canSetup ? 'Criar senha administrativa' : 'Desbloquear curadoria'}</h2><form id="admin-form" class="news-form">
     <label>Senha administrativa<input type="password" name="password" ${canSetup ? 'minlength="8"' : ''} maxlength="128" required></label>
     <p id="admin-error" class="admin-error" role="alert"></p>
-    <button class="primary-button" type="submit">${canSetup ? 'Criar senha e entrar' : 'Entrar'}</button></form></section>`;
+    <button class="primary-button" type="submit">${canSetup ? 'Criar senha e entrar' : 'Desbloquear'}</button></form></section>`;
 }
 
 function render({ scroll = false } = {}) {
   $('#breadcrumb').textContent = {
-    hub: 'Áreas & Nova Consulta',
+    hub: 'Painel Inicial',
     gestor_agent: 'Agente Operacional ZGestor',
-    chat: areaById(state.area)?.name,
+    calculators: 'Calculadoras Fiscais',
+    chat: areaById(state.area)?.name || 'Consulta Tributária',
     contracts: 'Contratos Integrados',
     legacy: 'Histórico',
     news: 'Mural de Notícias Fiscais',
-    library: 'Base Legal & Curadoria'
+    library: 'Acervo & Curadoria'
   }[state.page] || 'Cérebro Tributário';
+
   $('#composer').hidden = state.page !== 'chat';
-  $('#active-area').textContent = areaById(state.area)?.name || '';
-  popularSeletorEmpresasComposer();
-  const renderView = { hub, gestor_agent: gestorAgentView, chat, contracts: contractView, legacy: legacyChat, news, library }[state.page] || hub;
+  popularSeletoresComposer();
+
+  const renderView = {
+    hub,
+    gestor_agent: gestorAgentView,
+    calculators: calculatorsView,
+    chat,
+    contracts: contractView,
+    legacy: legacyChat,
+    news,
+    library
+  }[state.page] || hub;
+
   $('#view').className = `content view-${state.page}`;
   $('#view').innerHTML = renderView();
   renderSidebar();
@@ -599,13 +1124,54 @@ function showPage(page) {
 
 function renderFiles() {
   $('#pending-files').hidden = !state.files.length;
-  $('#pending-files').innerHTML = state.files.map((file, index) => `<span class="file-chip">${icon('clip', 14)} ${escape(file.name)}<button type="button" data-remove-file="${index}" aria-label="Remover ${escape(file.name)}">${icon('close', 14)}</button></span>`).join('');
+  $('#pending-files').innerHTML = state.files.map((file, index) => `<span class="file-chip">${icon('clip', 13)} ${escape(file.name)}<button type="button" data-remove-file="${index}" aria-label="Remover ${escape(file.name)}">${icon('close', 13)}</button></span>`).join('');
 }
 
 function clearDraft() {
-  $('#question').value = '';
+  if ($('#question')) $('#question').value = '';
   state.files = [];
   renderFiles();
+}
+
+async function dispararConsultaDireta({ areaId, question, clientId = '', conversationId = null }) {
+  if (state.sending) return;
+  state.area = areaId || state.area || '01_nacional_simples';
+  if (clientId !== undefined) state.selectedClientId = clientId;
+  state.conversation = conversationId;
+  showPage('chat');
+
+  state.sending = true;
+  const statusEl = $('#consult-status');
+  if (statusEl) statusEl.innerHTML = `${icon('spark', 13)} <span>Consultando os 37.112 artigos indexados + Receita Federal, Planalto e SEFAZ/MG…</span>`;
+
+  try {
+    const data = new FormData();
+    data.set('question', question);
+    data.set('area', state.area);
+    if (conversationId) data.set('conversationId', conversationId);
+    if (state.selectedClientId) {
+      const db = lerBancoZGestor();
+      const emp = (db.empresas || []).find(e => e.id === state.selectedClientId);
+      if (emp) {
+        data.set('clientContext', `${emp.razao_social || emp.nome_fantasia} • Doc: ${emp.cnpj || '—'} • Regime: ${emp.regime_tributario || 'Simples'} • IE: ${emp.inscricao_estadual || 'Isento'}`);
+      }
+    }
+    state.files.forEach(file => data.append('files', file));
+    const result = await api('/api/chat', { method: 'POST', body: data });
+    state.conversations = [result, ...state.conversations.filter(item => item.id !== result.id)];
+    state.conversation = result.id;
+    clearDraft();
+    render();
+    showTurns();
+    $('#question')?.focus({ preventScroll: true });
+  } catch (error) {
+    showToast(error.message, true);
+  } finally {
+    state.sending = false;
+    if ($('#consult-status')) {
+      $('#consult-status').innerHTML = `${icon('shield', 13)} <span>Base Zioto: 13.320 normas • 37.112 artigos • 1.728 precedentes STJ + Planalto, RFB/COSIT e SEFAZ/MG</span>`;
+    }
+  }
 }
 
 async function refresh() {
@@ -674,6 +1240,68 @@ async function refreshModels() {
   } catch (error) { showToast(error.message, true); }
 }
 
+function localizarTurnPorId(turnId) {
+  for (const conv of state.conversations) {
+    const found = (conv.turns || []).find(t => t.id === turnId);
+    if (found) return { conv, turn: found };
+  }
+  return null;
+}
+
+function executarAcaoTurn(turnId, acao) {
+  const hit = localizarTurnPorId(turnId);
+  if (!hit) return;
+  const { turn } = hit;
+  const bases = (turn.answer?.legalBasis || []).slice(0, 4).map(b => `• ${b.file}${b.article ? ' (' + b.article + ')' : ''}`).join('\n');
+  const clienteTxt = turn.clientContext ? `Empresa: ${turn.clientContext}\n` : '';
+
+  if (acao === 'copy') {
+    const texto = `CONSULTA TRIBUTÁRIA — ZIOTO CONTABILIDADE\n${clienteTxt}Pergunta: ${turn.question}\n\nParecer Fundamentado:\n${turn.answer.text}${bases ? '\n\nBase Legal:\n' + bases : ''}`;
+    void copiarTexto(texto, 'Parecer copiado!');
+    return;
+  }
+
+  if (acao === 'whatsapp') {
+    const zap = `*ZIOTO CONTABILIDADE — Orientação Tributária*\n` +
+      (turn.clientContext ? `🏢 *Cliente:* ${turn.clientContext.split('•')[0].trim()}\n` : '') +
+      `📌 *Assunto:* ${turn.question}\n\n` +
+      `✅ *Orientação Técnica:*\n${turn.answer.text}\n` +
+      (bases ? `\n📚 *Fundamentação Legal:*\n${bases}\n` : '') +
+      `\n_Equipe Consultiva Zioto Contabilidade_`;
+    void copiarTexto(zap, 'Resumo formatado p/ WhatsApp copiado!');
+    return;
+  }
+
+  if (acao === 'print') {
+    const paper = $('#print-contract');
+    paper.textContent =
+      `========================================================================\n` +
+      `ZIOTO CONTABILIDADE — PARECER TÉCNICO TRIBUTÁRIO\n` +
+      `Data: ${dateTime(turn.createdAt || new Date().toISOString())} | Responsável: ${profile.name}\n` +
+      `Área: ${areaById(turn.area)?.name || 'Legislação Tributária'}\n` +
+      (turn.clientContext ? `Cliente Vinculado: ${turn.clientContext}\n` : '') +
+      `========================================================================\n\n` +
+      `1. QUESTÃO ANALISADA:\n${turn.question}\n\n` +
+      `2. ORIENTAÇÃO FUNDAMENTADA:\n${turn.answer.text}\n\n` +
+      (bases ? `3. DISPOSITIVOS LEGAIS VINCULADOS:\n${bases}\n` : '');
+    window.print();
+    paper.replaceChildren();
+    return;
+  }
+
+  if (acao === 'task') {
+    state.agentPrefill = {
+      empresa_id: state.selectedClientId || '',
+      departamento: turn.area === '06_terceiro_setor_assistencial' ? 'CONTABIL' : 'FISCAL',
+      titulo: `Providência Tributária: ${turn.question.slice(0, 110)}`,
+      descricao: `${turn.answer.text.slice(0, 900)}${bases ? '\n\nBase Legal:\n' + bases : ''}`
+    };
+    showPage('gestor_agent');
+    $('#zg-task-creator-panel')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    showToast('Dados preenchidos! Selecione a empresa (se necessário) e clique em Gravar Tarefa.');
+  }
+}
+
 function executarAcaoRapidaZGestor(tarefaId, operacao) {
   const db = lerBancoZGestor();
   const tarefa = (db.tarefas || []).find(t => t.id === tarefaId);
@@ -730,6 +1358,9 @@ function executarAcaoRapidaZGestor(tarefaId, operacao) {
   showToast('Atualizado direto na base do Zioto Gestor!');
 }
 
+// =========================================================================
+// EVENTOS DE INTERAÇÃO
+// =========================================================================
 document.addEventListener('click', async event => {
   const jumpLink = event.target.closest('[data-action="jump-zgestor"]');
   if (jumpLink) {
@@ -740,6 +1371,125 @@ document.addEventListener('click', async event => {
 
   const button = event.target.closest('button');
   if (!button) return;
+
+  if (button.dataset.favConv) {
+    const id = button.dataset.favConv;
+    if (favIds.has(id)) favIds.delete(id);
+    else favIds.add(id);
+    salvarFavoritos(favIds);
+    render();
+    return;
+  }
+
+  if (button.dataset.action === 'toggle-fav-filter') {
+    state.favOnly = !state.favOnly;
+    renderSidebar();
+    return;
+  }
+
+  if (button.dataset.quickIdx !== undefined) {
+    const item = quickRoutinePrompts[Number(button.dataset.quickIdx)];
+    if (item) {
+      const clientSel = $('#home-quick-client')?.value || state.selectedClientId;
+      void dispararConsultaDireta({ areaId: item.area, question: item.question, clientId: clientSel });
+    }
+    return;
+  }
+
+  if (button.dataset.calcTab) {
+    state.calcTab = button.dataset.calcTab;
+    render();
+    return;
+  }
+
+  if (button.dataset.turnAction) {
+    executarAcaoTurn(button.dataset.turn, button.dataset.turnAction);
+    return;
+  }
+
+  if (button.dataset.cndEmp !== undefined) {
+    state.agentPrefill = {
+      empresa_id: button.dataset.cndEmp,
+      departamento: 'FISCAL',
+      titulo: `Regularizar / Renovar CND ${button.dataset.cndOrg || 'Fiscal'}`,
+      descricao: 'Pendência ou vencimento identificado pelo Radar do Zioto Cérebro. Verificar situação fiscal e emitir nova certidão.'
+    };
+    render();
+    $('#zg-task-creator-panel')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    showToast('Dados da CND preenchidos no formulário ao lado!');
+    return;
+  }
+
+  if (button.dataset.action === 'copy-calc-simples') {
+    const s = state.calcSimples;
+    const fatorR = s.rbt12 > 0 ? (s.folha12 / s.rbt12) * 100 : 0;
+    const anexoAplicado = (s.anexo === 'V' && fatorR >= 28) ? 'III' : s.anexo;
+    const res = calcularAliquotaSimples(anexoAplicado, s.rbt12);
+    const das = s.receitaMes * (res.aliqEfetiva / 100);
+    void copiarTexto(
+      `*ZIOTO CONTABILIDADE — Simulação Simples Nacional*\n` +
+      `• Anexo aplicado: *Anexo ${anexoAplicado}* (${res.faixa}ª Faixa)\n` +
+      `• RBT12 (12 meses): ${brl(s.rbt12)}\n` +
+      `• Fator R (Folha/RBT12): ${pct(fatorR)}\n` +
+      `• Alíquota Efetiva: *${pct(res.aliqEfetiva)}*\n` +
+      `• Faturamento do mês: ${brl(s.receitaMes)}\n` +
+      `💰 *DAS Estimado:* *${brl(das)}*`,
+      'Simulação do Simples copiada p/ WhatsApp!'
+    );
+    return;
+  }
+
+  if (button.dataset.action === 'ask-calc-simples') {
+    void dispararConsultaDireta({
+      areaId: '01_nacional_simples',
+      question: `Quais são as regras de cálculo da alíquota efetiva e Fator R do Anexo ${state.calcSimples.anexo} na Lei Complementar 123/2006?`
+    });
+    return;
+  }
+
+  if (button.dataset.action === 'copy-calc-difal') {
+    const d = state.calcDifal;
+    const icmsOrig = d.valorOperacao * (d.aliqInter / 100);
+    const baseMg = (d.valorOperacao - icmsOrig) / (1 - d.aliqInternaMg / 100);
+    const difal = Math.max(0, baseMg * (d.aliqInternaMg / 100) - icmsOrig);
+    void copiarTexto(
+      `*ZIOTO CONTABILIDADE — Memória DAE Antecipação / DIFAL MG*\n` +
+      `• Valor da Operação: ${brl(d.valorOperacao)}\n` +
+      `• Alíquota Interestadual: ${pct(d.aliqInter)} (${brl(icmsOrig)})\n` +
+      `• Base "Por Dentro" MG (${pct(d.aliqInternaMg)}): ${brl(baseMg)}\n` +
+      `💰 *DAE ICMS-MG a recolher:* *${brl(difal)}*`,
+      'Memória de cálculo DIFAL MG copiada!'
+    );
+    return;
+  }
+
+  if (button.dataset.action === 'ask-calc-difal') {
+    void dispararConsultaDireta({
+      areaId: '02_icms_mg',
+      question: 'Como funciona o cálculo por dentro da antecipação de alíquota e DIFAL no RICMS/MG (Decreto 48.589/2023)?'
+    });
+    return;
+  }
+
+  if (button.dataset.action === 'copy-calc-retencao') {
+    const r = state.calcRetencao;
+    const ir = r.valorServico * (r.aliqIrrf / 100) > 10 ? r.valorServico * (r.aliqIrrf / 100) : 0;
+    const csrf = r.aplicarCsrf && (r.valorServico * 0.0465 > 10) ? r.valorServico * 0.0465 : 0;
+    const inss = r.valorServico * ((Number(r.aliqInss) || 0) / 100);
+    const iss = r.valorServico * ((Number(r.aliqIss) || 0) / 100);
+    const liq = Math.max(0, r.valorServico - ir - csrf - inss - iss);
+    const partes = [
+      ir > 0 ? `IRRF (${pct(r.aliqIrrf)}): ${brl(ir)}` : '',
+      csrf > 0 ? `PIS/COFINS/CSLL (4,65%): ${brl(csrf)}` : '',
+      inss > 0 ? `INSS (${pct(r.aliqInss)}): ${brl(inss)}` : '',
+      iss > 0 ? `ISS Retido (${pct(r.aliqIss)}): ${brl(iss)}` : ''
+    ].filter(Boolean).join(' | ');
+    void copiarTexto(
+      `Retenções na fonte: ${partes || 'Sem retenções destacáveis (dispensa legal)'}. Valor Líquido da NFS-e: ${brl(liq)}.`,
+      'Texto p/ discriminação da NFS-e copiado!'
+    );
+    return;
+  }
 
   if (button.dataset.agentFilter) {
     state.agentFilter = button.dataset.agentFilter;
@@ -814,7 +1564,6 @@ document.addEventListener('click', async event => {
   }
   if (action === 'new') {
     state.conversation = null;
-    state.area = '';
     clearDraft();
     showPage('hub');
   }
@@ -822,7 +1571,7 @@ document.addEventListener('click', async event => {
     state.conversation = null;
     clearDraft();
     showPage('chat');
-    $('#question').focus();
+    $('#question')?.focus();
   }
   if (action === 'refresh-news') void refreshNews(true);
   if (['copy-contract', 'word-contract', 'print-contract'].includes(action)) {
@@ -830,8 +1579,7 @@ document.addEventListener('click', async event => {
     if (!text.trim()) return showToast('Preencha a minuta antes de continuar.', true);
     try {
       if (action === 'copy-contract') {
-        if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(text);
-        showToast('Minuta copiada.');
+        await copiarTexto(text, 'Minuta copiada!');
       } else if (action === 'word-contract') {
         button.disabled = true;
         await exportWord(text);
@@ -856,12 +1604,20 @@ document.addEventListener('click', async event => {
     profile = { ...profile, logo: '' };
     localStorage.setItem('cerebro-profile', JSON.stringify(profile));
     renderProfile();
-    showToast('Logo removida.');
+    showToast('Logo padrão Zioto restaurada.');
   }
-  if (action === 'refresh' && await refresh()) showToast('Pastas atualizadas.');
+  if (action === 'refresh' && await refresh()) showToast('Acervo sincronizado.');
   if (action === 'register-news') {
     showPage('library');
     $('#news-form-panel')?.scrollIntoView({ block: 'start' });
+  }
+});
+
+// Envio com Enter no composer (Shift+Enter quebra linha)
+document.addEventListener('keydown', event => {
+  if (event.target.id === 'question' && event.key === 'Enter' && !event.shiftKey) {
+    event.preventDefault();
+    $('#consult-form')?.requestSubmit();
   }
 });
 
@@ -888,6 +1644,38 @@ $('#history-search').addEventListener('input', renderSidebar);
 
 document.addEventListener('input', event => {
   const input = event.target;
+  if (input.id === 'agent-search-input') {
+    state.agentSearch = input.value;
+    const pos = input.selectionStart;
+    render();
+    const again = $('#agent-search-input');
+    if (again) {
+      again.focus();
+      again.setSelectionRange(pos, pos);
+    }
+    return;
+  }
+  if (input.closest('#calc-simples-form') && input.name) {
+    state.calcSimples[input.name] = input.name === 'anexo' ? input.value : Number(input.value || 0);
+    render();
+    const f = $(`#calc-simples-form [name="${input.name}"]`);
+    if (f && f.type === 'number') f.focus();
+    return;
+  }
+  if (input.closest('#calc-difal-form') && input.name) {
+    state.calcDifal[input.name] = Number(input.value || 0);
+    render();
+    const f = $(`#calc-difal-form [name="${input.name}"]`);
+    if (f && f.type === 'number') f.focus();
+    return;
+  }
+  if (input.closest('#calc-retencao-form') && input.name) {
+    state.calcRetencao[input.name] = input.type === 'checkbox' ? input.checked : Number(input.value || 0);
+    render();
+    const f = $(`#calc-retencao-form [name="${input.name}"]`);
+    if (f && f.type === 'number') f.focus();
+    return;
+  }
   if (input.id === 'contract-draft') {
     contract.draft = input.value;
     contract.edited = true;
@@ -899,8 +1687,23 @@ document.addEventListener('input', event => {
 
 document.addEventListener('change', async event => {
   const select = event.target;
-  if (select.id === 'consult-empresa-select') {
+  if (select.id === 'composer-area-select') {
+    state.area = select.value;
+    state.conversation = null;
+    render();
+    return;
+  }
+  if (select.id === 'home-quick-area') {
+    state.homeArea = select.value;
+    return;
+  }
+  if (select.id === 'home-quick-client' || select.id === 'consult-empresa-select') {
     state.selectedClientId = select.value;
+    return;
+  }
+  if (select.id === 'agent-dept-select') {
+    state.agentDept = select.value;
+    render();
     return;
   }
   if (select.id === 'contract-zgestor-empresa') {
@@ -962,6 +1765,17 @@ $('#chat-file').addEventListener('change', event => {
 
 document.addEventListener('submit', async event => {
   const form = event.target;
+
+  if (form.id === 'home-quick-form') {
+    event.preventDefault();
+    const q = $('#home-quick-question')?.value.trim();
+    const areaId = $('#home-quick-area')?.value || '01_nacional_simples';
+    const clientId = $('#home-quick-client')?.value || '';
+    if (!q) return;
+    await dispararConsultaDireta({ areaId, question: q, clientId });
+    return;
+  }
+
   if (form.id === 'zg-create-task-form') {
     event.preventDefault();
     const fd = new FormData(form);
@@ -989,7 +1803,7 @@ document.addEventListener('submit', async event => {
       modalidade_entrega: null,
       status: 'NAO_INICIADA',
       responsavel_nome: profile.name,
-      protocolo_observacao: descricao ? `[Via Cérebro IA] ${descricao.slice(0, 140)}` : ''
+      protocolo_observacao: descricao ? `[Via Zioto Cérebro] ${descricao.slice(0, 140)}` : ''
     };
     db.tarefas.unshift(novaTarefa);
     if (!Array.isArray(db.audit_logs)) db.audit_logs = [];
@@ -1003,9 +1817,10 @@ document.addEventListener('submit', async event => {
     });
     salvarBancoZGestor(db);
     state.agentLogs.unshift(`+ Criada tarefa "${titulo}" p/ ${emp ? (emp.razao_social || emp.nome_fantasia) : 'Empresa'} (${departamento})`);
+    state.agentPrefill = { empresa_id: '', departamento: 'FISCAL', titulo: '', descricao: '' };
     form.reset();
     render();
-    showToast('Tarefa criada com sucesso direto no Zioto Gestor!');
+    showToast('Tarefa gravada direto no Zioto Gestor!');
     return;
   }
 
@@ -1044,35 +1859,20 @@ document.addEventListener('submit', async event => {
   submit.disabled = true;
   try {
     if (form.id === 'consult-form') {
-      if (state.sending) return;
-      state.sending = true;
-      $('#consult-status').textContent = 'Buscando nos 37.112 artigos locais e nas bases oficiais (Planalto, RFB, SEFAZ/MG)…';
-      const data = new FormData();
-      const submitted = { page: state.page, area: state.area, conversation: state.conversation, question: $('#question').value };
-      data.set('question', submitted.question);
-      data.set('area', submitted.area);
-      if (submitted.conversation) data.set('conversationId', submitted.conversation);
-      if (state.selectedClientId) {
-        const db = lerBancoZGestor();
-        const emp = (db.empresas || []).find(e => e.id === state.selectedClientId);
-        if (emp) {
-          data.set('clientContext', `${emp.razao_social || emp.nome_fantasia} • Doc: ${emp.cnpj || '—'} • Regime: ${emp.regime_tributario || 'Simples'} • IE: ${emp.inscricao_estadual || 'Isento'}`);
-        }
-      }
-      state.files.forEach(file => data.append('files', file));
-      const result = await api('/api/chat', { method: 'POST', body: data });
-      state.conversations = [result, ...state.conversations.filter(item => item.id !== result.id)];
-      state.conversation = result.id;
-      clearDraft();
-      showPage('chat');
-      showTurns();
-      $('#question').focus({ preventScroll: true });
+      const q = $('#question').value.trim();
+      if (!q) return;
+      await dispararConsultaDireta({
+        areaId: state.area,
+        question: q,
+        clientId: state.selectedClientId,
+        conversationId: state.conversation
+      });
     }
     if (form.id === 'upload-form') {
       const folder = state.folder;
       state.folders[folder] = await api(`/api/folders/${folder}`, { method: 'POST', body: new FormData(form) });
       if (state.page === 'library' && state.folder === folder) render();
-      showToast('Arquivo adicionado à pasta local.');
+      showToast('Arquivo adicionado ao acervo da Zioto Contabilidade.');
     }
     if (form.id === 'news-form') {
       const data = Object.fromEntries(new FormData(form));
@@ -1080,16 +1880,12 @@ document.addEventListener('submit', async event => {
       state.news.unshift(await api('/api/news', jsonOptions('POST', data)));
       if (state.page === 'library') showPage('news');
       else render();
-      showToast('Notícia cadastrada no mural.');
+      showToast('Comunicado publicado no Mural Fiscal.');
     }
   } catch (error) {
     showToast(error.message, true);
   } finally {
     submit.disabled = false;
-    if (form.id === 'consult-form') {
-      state.sending = false;
-      $('#consult-status').textContent = '37.112 artigos indexados + Receita Federal + SEFAZ/MG + Carteira ZGestor';
-    }
   }
 });
 

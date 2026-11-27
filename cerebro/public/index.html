@@ -4,98 +4,186 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#012147">
-  <meta name="description" content="Zioto Cérebro Tributário — Base Legal RAG, Contratos e Agente Conectado à Gestão.">
-  <title>Zioto Cérebro Tributário &amp; Agente IA — Ecossistema Zioto</title>
+  <meta name="description" content="Zioto Cérebro Tributário — Base Legal RAG, Calculadoras Fiscais, Contratos e Agente Conectado ao ZGestor.">
+  <title>ZIOTO CÉREBRO — Inteligência Tributária &amp; Agente IA</title>
   <link rel="icon" type="image/png" href="../assets/icone-zioto.png">
-  <link rel="stylesheet" href="./styles.css">
-  <script type="module" src="./app.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./styles.css?v=1.6.0">
+  <script type="module" src="./app.js?v=1.6.0"></script>
 </head>
 <body>
   <button class="sidebar-overlay" data-action="toggle-menu" aria-label="Fechar menu" hidden></button>
+
+  <!-- Sidebar Oficial Padrão Zioto Contabilidade (#0f172a / #012147 + Dourado #fbbf24) -->
   <aside class="sidebar" id="sidebar" aria-label="Navegação lateral">
     <div class="brand">
-      <span class="brand-mark" data-icon="logo"></span>
-      <div>
-        <strong>Cérebro Tributário</strong>
-        <span>Zioto Contabilidade • RAG + IA</span>
+      <span class="brand-mark" id="brand-mark">
+        <img src="../assets/logo-contabil.svg" alt="Zioto Contabilidade" onerror="this.style.display='none';this.parentElement.dataset.fallback='1';">
+      </span>
+      <div class="brand-copy">
+        <div class="brand-title-row">
+          <strong>ZIOTO</strong>
+          <span class="brand-pill">IA</span>
+        </div>
+        <span class="brand-subtitle">CÉREBRO TRIBUTÁRIO</span>
       </div>
     </div>
+
     <div class="sidebar-main">
-      <button class="new-query" data-action="new" type="button"><span data-icon="plus"></span> Áreas &amp; Nova Consulta</button>
-      <button class="agent-bridge-btn" data-page="gestor_agent" type="button">
-        <span data-icon="spark"></span>
-        <span>Agente Conectado ZGestor<small id="zgestor-bridge-badge">Analisar &amp; Executar Tarefas</small></span>
+      <button class="new-query" data-action="new" type="button">
+        <span data-icon="plus"></span>
+        <span>Painel &amp; Nova Consulta</span>
       </button>
-      <label class="history-search"><span data-icon="search"></span><input id="history-search" type="search" placeholder="Buscar nas consultas..." aria-label="Buscar no histórico"></label>
-      <h2 class="sidebar-label">Histórico de Consultas</h2>
+
+      <div class="sidebar-shortcuts">
+        <button class="sidebar-module-btn" data-page="gestor_agent" type="button">
+          <span class="mod-icon mod-amber" data-icon="spark"></span>
+          <span>
+            <strong>Agente ZGestor</strong>
+            <small id="zgestor-bridge-badge">Tarefas &amp; CNDs da Carteira</small>
+          </span>
+        </button>
+
+        <button class="sidebar-module-btn" data-page="calculators" type="button">
+          <span class="mod-icon mod-indigo" data-icon="calc"></span>
+          <span>
+            <strong>Calculadoras Fiscais</strong>
+            <small>Simples • Fator R • DIFAL MG • Retenções</small>
+          </span>
+        </button>
+
+        <button class="sidebar-module-btn" data-area="07_modelos_contratos" type="button">
+          <span class="mod-icon mod-emerald" data-icon="signature"></span>
+          <span>
+            <strong>Contratos Integrados</strong>
+            <small>Minutas .docx c/ dados do cliente</small>
+          </span>
+        </button>
+      </div>
+
+      <label class="history-search">
+        <span data-icon="search"></span>
+        <input id="history-search" type="search" placeholder="Filtrar consultas salvas..." aria-label="Buscar no histórico">
+      </label>
+
+      <div class="sidebar-section-head">
+        <h2 class="sidebar-label">Consultas &amp; Favoritos</h2>
+        <button type="button" class="fav-filter-btn" id="fav-filter-btn" data-action="toggle-fav-filter" title="Filtrar apenas consultas favoritadas">★ Favoritos</button>
+      </div>
       <div id="history" class="history" aria-live="polite"></div>
     </div>
-    <nav class="sidebar-nav" aria-label="Ferramentas locais">
-      <button class="nav-button" data-page="news"><span data-icon="news"></span><span>Mural de Notícias Fiscais</span><span class="week-count" id="week-count" aria-label="Novidades da semana">0</span></button>
-      <button class="nav-button" data-page="library"><span data-icon="folder"></span><span>Base Legal &amp; Curadoria<small id="index-pill-count">Acervo &amp; Fontes-Leis</small></span></button>
+
+    <nav class="sidebar-nav" aria-label="Base e Notícias">
+      <button class="nav-button" data-page="news" type="button">
+        <span data-icon="news"></span>
+        <span>Mural Fiscal Oficial<small>RFB • SEF/MG • CFC • Reforma</small></span>
+        <span class="week-count" id="week-count" aria-label="Novidades da semana">0</span>
+      </button>
+      <button class="nav-button" data-page="library" type="button">
+        <span data-icon="folder"></span>
+        <span>Acervo &amp; Curadoria<small id="index-pill-count">37.112 artigos indexados</small></span>
+      </button>
     </nav>
-    <button class="profile" data-action="profile" title="Perfil sincronizado com o Hub Zioto">
+
+    <button class="profile" data-action="profile" type="button" title="Perfil sincronizado com o Hub Zioto">
       <span class="avatar" id="profile-initials">ZC</span>
-      <span><strong id="profile-name">Colaborador</strong><small id="profile-role-label">Equipe Zioto</small></span>
+      <span>
+        <strong id="profile-name">Colaborador</strong>
+        <small id="profile-role-label">Equipe Zioto</small>
+      </span>
       <span class="profile-chevron" data-icon="right"></span>
     </button>
   </aside>
 
+  <!-- Área Principal Clara (#f1f5f9) -->
   <div class="workspace">
     <header class="topbar">
       <div class="crumb">
-        <button class="icon-button mobile-menu" data-action="toggle-menu" aria-label="Abrir menu" aria-expanded="false" aria-controls="sidebar"><span data-icon="menu"></span></button>
-        <a class="hub-return-btn" href="../" title="Sair do Cérebro Tributário e voltar ao Hub Central de Sistemas">
+        <button class="icon-button mobile-menu" data-action="toggle-menu" type="button" aria-label="Abrir menu" aria-expanded="false" aria-controls="sidebar">
+          <span data-icon="menu"></span>
+        </button>
+        <a class="hub-return-btn" href="../" title="Voltar ao Hub Central de Sistemas Zioto">
           <span data-icon="grid"></span>
-          <span>Trocar Sistema (Hub)</span>
+          <span>Hub Zioto</span>
         </a>
         <span class="breadcrumb-chevron" data-icon="right"></span>
-        <button class="workspace-link" data-action="new"><span>Cérebro</span></button>
+        <button class="workspace-link" data-action="new" type="button"><span>Cérebro Tributário</span></button>
         <span class="breadcrumb-chevron" data-icon="right"></span>
-        <strong id="breadcrumb">Nova Consulta</strong>
+        <strong id="breadcrumb">Painel Inicial</strong>
       </div>
+
       <div class="top-actions">
-        <a class="gestor-jump-btn" href="../" data-action="jump-zgestor" title="Ir direto para o Sistema de Gestão ZGestor">Ir p/ Zioto Gestor ↗</a>
-        <span class="local-status" id="homologacao-pill"><i></i> Conectado ao ZGestor</span>
-        <button class="icon-button top-news" data-page="news" aria-label="Mural de Notícias Fiscais" title="Mural de Notícias Fiscais"><span data-icon="news"></span></button>
+        <button type="button" class="quick-calc-pill" data-page="calculators" title="Abrir Calculadoras Fiscais (Simples, Fator R, DIFAL MG, Retenções)">
+          <span data-icon="calc"></span>
+          <span>Simuladores</span>
+        </button>
+        <a class="gestor-jump-btn" href="../?sistema=zgestor" data-action="jump-zgestor" title="Abrir diretamente o Sistema Zioto Gestor">
+          <span>Ir p/ Zioto Gestor ↗</span>
+        </a>
+        <span class="local-status" id="homologacao-pill"><i></i> Sincronizado c/ ZGestor</span>
+        <button class="icon-button top-news" data-page="news" type="button" aria-label="Mural de Notícias Fiscais" title="Mural de Notícias Fiscais">
+          <span data-icon="news"></span>
+        </button>
       </div>
     </header>
 
-    <main class="main-scroll" id="main-scroll"><div id="view" class="content"></div></main>
+    <main class="main-scroll" id="main-scroll">
+      <div id="view" class="content"></div>
+    </main>
 
     <footer id="composer" class="composer-shell" hidden>
       <form id="consult-form" class="composer">
         <div class="composer-input">
-          <textarea id="question" aria-label="Pergunta" placeholder="Digite sua consulta tributária (ex: art. 18 da LC 123/2006, substituição tributária em MG, créditos PIS/COFINS)..." rows="2" maxlength="5000" required></textarea>
+          <textarea id="question" aria-label="Pergunta" placeholder="Digite sua dúvida tributária (ex: art. 18 da LC 123/2006, ST autopeças em MG, crédito PIS/COFINS sobre insumos, retenção CSRF)..." rows="2" maxlength="5000" required></textarea>
           <div id="pending-files" class="file-chips" hidden></div>
         </div>
         <div class="composer-tools">
           <div class="composer-options">
-            <span class="area-picker"><span data-icon="folder"></span><span id="active-area"></span></span>
+            <label class="area-picker" title="Trocar área legislativa da consulta">
+              <span data-icon="folder"></span>
+              <select id="composer-area-select" aria-label="Área legislativa"></select>
+            </label>
             <label class="client-context-picker" title="Vincular empresa cadastrada no ZGestor à consulta">
               <span>🏢</span>
               <select id="consult-empresa-select" aria-label="Empresa do ZGestor">
                 <option value="">Sem cliente específico</option>
               </select>
             </label>
-            <button type="button" class="icon-button attach-button" data-action="attach" title="Anexar PDF, XML ou imagem" aria-label="Anexar arquivo"><span data-icon="clip"></span></button>
+            <button type="button" class="icon-button attach-button" data-action="attach" title="Anexar PDF, XML de NF-e ou imagem" aria-label="Anexar arquivo">
+              <span data-icon="clip"></span>
+            </button>
             <input id="chat-file" type="file" accept=".pdf,.xml,.png,.jpg,.jpeg" multiple hidden>
           </div>
-          <button class="send-button" type="submit" aria-label="Enviar consulta" title="Enviar consulta"><span data-icon="up"></span></button>
+          <button class="send-button" type="submit" aria-label="Consultar Base Legal" title="Consultar Base Legal (Enter)">
+            <span>Consultar</span>
+            <span data-icon="up"></span>
+          </button>
         </div>
       </form>
-      <div class="composer-caption" id="consult-status" role="status"><span data-icon="book"></span><span>37.112 artigos indexados + Receita Federal + SEFAZ/MG + Carteira ZGestor</span></div>
+      <div class="composer-caption" id="consult-status" role="status">
+        <span data-icon="shield"></span>
+        <span>Base Zioto: 13.320 normas • 37.112 artigos • 1.728 precedentes STJ + Planalto, RFB/COSIT e SEFAZ/MG</span>
+      </div>
     </footer>
   </div>
 
   <div id="print-contract" class="print-contract"></div>
   <div id="toast" class="toast" role="status" hidden></div>
+
   <dialog id="profile-dialog" aria-labelledby="profile-title">
     <form id="profile-form" class="dialog-form">
-      <div class="dialog-heading"><h2 id="profile-title">Perfil conectado ao Hub Zioto</h2><button type="button" class="icon-button" data-action="close-profile" aria-label="Fechar"><span data-icon="close"></span></button></div>
-      <label>Seu nome<input id="name-input" name="name" autocomplete="name" maxlength="70" required></label>
-      <label>Logo do escritório<input name="logo" type="file" accept="image/png,image/jpeg,image/webp"></label>
-      <div class="dialog-actions"><button type="button" class="secondary-button" data-action="remove-logo">Remover logo</button><button class="primary-button" type="submit">Salvar perfil</button></div>
+      <div class="dialog-heading">
+        <h2 id="profile-title">Perfil do Colaborador — Zioto Contabilidade</h2>
+        <button type="button" class="icon-button" data-action="close-profile" aria-label="Fechar"><span data-icon="close"></span></button>
+      </div>
+      <label>Nome de exibição nos pareceres e logs<input id="name-input" name="name" autocomplete="name" maxlength="70" required></label>
+      <label>Logo personalizada (opcional)<input name="logo" type="file" accept="image/png,image/jpeg,image/webp"></label>
+      <div class="dialog-actions">
+        <button type="button" class="secondary-button" data-action="remove-logo">Usar logo padrão Zioto</button>
+        <button class="primary-button" type="submit">Salvar perfil</button>
+      </div>
     </form>
   </dialog>
 </body>

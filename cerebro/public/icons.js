@@ -1,11 +1,15 @@
 const paths = {
   logo: '<path d="M12 4.5A3.5 3.5 0 0 0 5.2 6a3.7 3.7 0 0 0-1 6.5A3.8 3.8 0 0 0 6 19a3.5 3.5 0 0 0 6 .5 3.5 3.5 0 0 0 6-.5 3.8 3.8 0 0 0 1.8-6.5 3.7 3.7 0 0 0-1-6.5A3.5 3.5 0 0 0 12 4.5ZM12 4.5v15M5.2 6c.1 2 1.3 3.2 3.2 3.4M18.8 6c-.1 2-1.3 3.2-3.2 3.4M4.2 12.5c1.6-.5 3 .2 3.7 1.6m11.9-1.6c-1.6-.5-3 .2-3.7 1.6"/>',
-  plus: '<path d="M12 5v14M5 12h14"/>', search: '<circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  search: '<circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/>',
   chat: '<path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H5l1.8-3A7.5 7.5 0 1 1 20 11.5Z"/><path d="M9 11h7m-7 3h4"/>',
   news: '<rect x="4" y="4" width="15" height="16" rx="2"/><path d="M8 8h7m-7 4h7m-7 4h4m7-8h2v10a2 2 0 0 1-2 2"/>',
   folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/>',
   grid: '<rect x="3.5" y="3.5" width="7" height="7" rx="1.2"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.2"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.2"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.2"/>',
-  down: '<path d="m6 9 6 6 6-6"/>', right: '<path d="m9 6 6 6-6 6"/>', arrow: '<path d="M5 12h14m-6-6 6 6-6 6"/>', up: '<path d="M12 19V5m-6 6 6-6 6 6"/>',
+  down: '<path d="m6 9 6 6 6-6"/>',
+  right: '<path d="m9 6 6 6-6 6"/>',
+  arrow: '<path d="M5 12h14m-6-6 6 6-6 6"/>',
+  up: '<path d="M12 19V5m-6 6 6-6 6 6"/>',
   book: '<path d="M12 6v14M3 5c3.5-1.5 6.5-1 9 1 2.5-2 5.5-2.5 9-1v13c-3.5-1.5-6.5-1-9 1-2.5-2-5.5-2.5-9-1Z"/>',
   map: '<path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3Zm6-3v15m6-12v15"/>',
   id: '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.6"/><path d="M6 15a2.6 2.6 0 0 1 5 0m3-5h4m-4 4h4"/>',
@@ -17,14 +21,21 @@ const paths = {
   lock: '<rect x="6" y="10" width="12" height="10" rx="2"/><path d="M9 10V7a3 3 0 0 1 6 0v3m-3 4v2"/>',
   image: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9" r="1.4"/><path d="m3 17 5-5 4 4 3-3 6 5"/>',
   spark: '<path d="M12 2 14.4 9.6 22 12l-7.6 2.4L12 22l-2.4-7.6L2 12l7.6-2.4Z"/>',
-  menu: '<path d="M4 6h16M4 12h16M4 18h16"/>', close: '<path d="m6 6 12 12M18 6 6 18"/>',
-  upload: '<path d="M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4"/>', download: '<path d="M12 4v12m-5-5 5 5 5-5M4 16v4h16v-4"/>',
+  menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
+  close: '<path d="m6 6 12 12M18 6 6 18"/>',
+  upload: '<path d="M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4"/>',
+  download: '<path d="M12 4v12m-5-5 5 5 5-5M4 16v4h16v-4"/>',
   file: '<path d="M5 3h10l4 4v14H5Zm10 0v5h4M8 12h8m-8 4h8"/>',
   pin: '<path d="m15 3 6 6-2 2-2-1-3 3v3l-2 2-6-6 2-2h3l3-3-1-2ZM9 15l-5 5"/>',
   clock: '<circle cx="12" cy="12" r="8"/><path d="M12 7v5l3 2"/>',
   check: '<path d="m5 12 4 4L19 6"/>',
+  calc: '<rect x="4" y="2" width="16" height="20" rx="2"/><path d="M8 6h8M8 10h2m4 0h2M8 14h2m4 0h2M8 18h2m4 0h2"/>',
+  copy: '<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
+  star: '<path d="m12 2 3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2Z"/>',
+  print: '<path d="M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/>',
+  shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/><path d="m9 12 2 2 4-4"/>'
 };
 
 export function icon(name, size = 20) {
-  return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name] || ''}</svg>`;
+  return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name] || ''}</svg>`;
 }
