@@ -21,7 +21,8 @@ function escapeHtml(str) {
 
 window.ZGestorApp = {
   state: {
-    currentTab: 'hub',
+    activeSystem: 'hub', // 'hub' (Central de Sistemas) | 'zgestor' (Sistema de Gestão)
+    currentTab: 'dashboard', // Aba Visão Geral original do Sistema de Gestão intacta
     filtroHubSetorBase: 'TODOS',
     competencia: '10/2026', // Competência 10/2026 -> Entrega e Vencimento em 11/2026
     calendarioCompetenciaAberto: false,
@@ -311,11 +312,17 @@ window.ZGestorApp = {
     const db = window.zgestorDB;
     const user = db.getCurrentUser();
     const authScreen = document.getElementById('app-auth-screen');
+    const hubScreen = document.getElementById('app-hub-screen');
     const authWrapper = document.getElementById('app-authenticated');
     const sidebar = document.getElementById('main-sidebar');
     const bannerContainer = document.getElementById('simulacao-portal-banner');
 
     if (!user) {
+      if (hubScreen) {
+        hubScreen.hidden = true;
+        hubScreen.classList.add('hidden');
+        hubScreen.innerHTML = '';
+      }
       if (authWrapper) {
         authWrapper.hidden = true;
         authWrapper.classList.add('hidden');
@@ -326,7 +333,7 @@ window.ZGestorApp = {
         authScreen.classList.remove('hidden');
         authScreen.innerHTML = window.ZGestorViews.renderLogin(this.state);
         if (window.lucide) window.lucide.createIcons();
-    this.agendarAtualizacaoRolagemHorizontal();
+        this.agendarAtualizacaoRolagemHorizontal();
       }
       return;
     }
@@ -336,26 +343,39 @@ window.ZGestorApp = {
       authScreen.classList.add('hidden');
       authScreen.innerHTML = '';
     }
+
+    const isCliente = user.cargo === 'CLIENTE';
+    const isSimulacao = Boolean(this.state.modoSimulacaoCliente && this.state.modoSimulacaoCliente.ativo);
+
+    // TELA INDEPENDENTE DO HUB DE SISTEMAS (Separada do Sistema ZGestor)
+    if (!isCliente && !isSimulacao && this.state.activeSystem === 'hub' && hubScreen) {
+      if (authWrapper) {
+        authWrapper.hidden = true;
+        authWrapper.classList.add('hidden');
+      }
+      hubScreen.hidden = false;
+      hubScreen.classList.remove('hidden');
+      hubScreen.innerHTML = window.ZGestorViews.renderHub(this.state);
+      if (window.lucide) window.lucide.createIcons();
+      this.agendarAtualizacaoRolagemHorizontal();
+      return;
+    }
+
+    if (hubScreen) {
+      hubScreen.hidden = true;
+      hubScreen.classList.add('hidden');
+      hubScreen.innerHTML = '';
+    }
     if (authWrapper) {
       authWrapper.hidden = false;
       authWrapper.classList.remove('hidden');
     }
 
-    const isCliente = user.cargo === 'CLIENTE';
-    const isSimulacao = Boolean(this.state.modoSimulacaoCliente && this.state.modoSimulacaoCliente.ativo);
-
     // Se o perfil for "Cliente" ou estiver em Modo Simulação:
     // 1. Redireciona exclusivamente para o Portal do Cliente
     // 2. Oculta COMPLETAMENTE o menu lateral interno do escritório
-    // No Hub Central ('hub'), o menu lateral também fica oculto para tela cheia limpa.
-    const isHubScreen = this.state.currentTab === 'hub' && !isCliente && !isSimulacao;
     if (isCliente || isSimulacao) {
       this.state.currentTab = 'central_cliente';
-      if (sidebar) {
-        sidebar.hidden = true;
-        sidebar.classList.add('hidden');
-      }
-    } else if (isHubScreen) {
       if (sidebar) {
         sidebar.hidden = true;
         sidebar.classList.add('hidden');
@@ -421,11 +441,13 @@ window.ZGestorApp = {
 
       // Roteamento pós-login:
       // Se for Cliente: redireciona diretamente e exclusivamente para o Portal do Cliente
-      // Se for Escritório (Admin/Colaborador): abre o Hub Central de Informações & Sistemas
+      // Se for Escritório (Admin/Colaborador): abre o Hub de Sistemas (e mantém currentTab = 'dashboard' intacta para quando entrar no ZGestor)
       if (user.cargo === 'CLIENTE') {
+        this.state.activeSystem = 'zgestor';
         this.state.currentTab = 'central_cliente';
       } else {
-        this.state.currentTab = 'hub';
+        this.state.activeSystem = 'hub';
+        this.state.currentTab = 'dashboard';
       }
 
       this.renderAll();
@@ -1172,7 +1194,6 @@ window.ZGestorApp = {
       {
         titulo: 'PRINCIPAL',
         itens: [
-          { id: 'hub', label: 'Central Zioto Hub', icon: 'layout-grid', badge: 'Hub', badgeCls: 'bg-amber-400 text-slate-950 font-black' },
           { id: 'dashboard', label: 'Visão Geral', icon: 'layout-dashboard', badge: null },
           { id: 'inteligencia_ia', label: 'Assistente IA & Análises', icon: 'sparkles', badge: 'Novo' },
           { id: 'tarefas', label: 'Tarefas & Fechamentos', icon: 'check-square', badge: null }
@@ -1379,72 +1400,6 @@ window.ZGestorApp = {
       return;
     }
 
-    // =========================================================================
-    // BARRA SUPERIOR LIMPA EXCLUSIVA DO HUB CENTRAL (PÓS-LOGIN)
-    // =========================================================================
-    if (this.state.currentTab === 'hub') {
-      const esc = db.getEscritorioConfig();
-      const iniciais = (user.avatar_iniciais || (user.nome || 'US').split(' ').map(n => n[0]).slice(0, 2).join('')).toUpperCase();
-      hdr.innerHTML = `
-        <div class="max-w-[1440px] mx-auto px-2 sm:px-4 flex items-center justify-between gap-3 w-full">
-          <div class="flex items-center gap-3">
-            <div class="w-10 h-10 rounded-xl bg-[#012147] border border-slate-800 p-1.5 flex items-center justify-center shadow-sm shrink-0">
-              <img src="${esc.logo_data_url || './assets/logo-contabil.svg'}" alt="Zioto" class="w-full h-full object-contain" onerror="this.style.display='none'" />
-            </div>
-            <div class="leading-tight">
-              <div class="flex items-center gap-2">
-                <span class="font-black tracking-tight text-base text-[#012147]">${escapeHtml((esc.marca_titulo || 'ZIOTO').toLowerCase())}</span>
-                <span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-extrabold uppercase tracking-wider">Hub Central</span>
-              </div>
-              <span class="text-[10.5px] font-semibold text-slate-400">${escapeHtml(esc.razao_social || 'Zioto Contabilidade')}</span>
-            </div>
-          </div>
-
-          <div class="flex items-center gap-2 sm:gap-3">
-            <button
-              type="button"
-              onclick="ZGestorApp.navigate('dashboard')"
-              class="px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
-              title="Entrar diretamente na Visão Geral do ZGestor">
-              <i data-lucide="home" class="w-4 h-4 text-amber-600"></i>
-              <span class="hidden sm:inline">Dashboard Gestão</span>
-            </button>
-
-            <button
-              type="button"
-              onclick="ZGestorApp.ciclarEscalaVisualizacao()"
-              class="hidden md:inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 transition cursor-pointer"
-              title="Ajustar escala da tela (Auto / 100% / 90% / 82%)">
-              <i data-lucide="monitor" class="w-3.5 h-3.5 text-slate-600"></i>
-              <span>Tela: ${this.obterRotuloEscalaVisualizacao()}</span>
-            </button>
-
-            <div class="flex items-center gap-2 bg-slate-50 border border-slate-200 px-2.5 py-1 rounded-full">
-              <div class="w-8 h-8 rounded-full bg-[#012147] text-amber-400 font-black text-xs flex items-center justify-center border-2 border-amber-400/70">
-                ${iniciais}
-              </div>
-              <div class="hidden sm:flex flex-col text-left pr-1">
-                <span class="text-xs font-bold text-slate-800 leading-tight max-w-[150px] truncate">${escapeHtml(user.nome || 'Usuário')}</span>
-                <span class="text-[10px] font-semibold text-slate-500 leading-tight">${user.cargo === 'ADMIN' ? 'Administrador' : `Setor ${escapeHtml(user.departamento || 'Geral')}`}</span>
-              </div>
-            </div>
-
-            <button
-              type="button"
-              onclick="ZGestorApp.logout()"
-              class="p-2 sm:px-3 sm:py-1.5 rounded-xl bg-slate-100 hover:bg-rose-50 text-slate-700 hover:text-rose-700 border border-slate-200 text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
-              title="Encerrar sessão">
-              <i data-lucide="log-out" class="w-3.5 h-3.5 text-rose-600"></i>
-              <span class="hidden sm:inline">Sair</span>
-            </button>
-          </div>
-        </div>
-      `;
-      if (window.lucide) window.lucide.createIcons();
-      this.agendarAtualizacaoRolagemHorizontal();
-      return;
-    }
-
     const comp = this.state.competencia;
     const sub = db.obterMesSubsequente(comp);
     const nomeComp = db.formatarNomeCompetencia(comp);
@@ -1481,11 +1436,12 @@ window.ZGestorApp = {
           </button>
           <button
             type="button"
-            onclick="ZGestorApp.navigate('hub')"
+            onclick="ZGestorApp.voltarParaHub()"
             class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[#012147] hover:bg-indigo-800 text-white text-xs font-extrabold shadow-2xs transition cursor-pointer"
-            title="Voltar ao Hub Central de Sistemas e Informações">
+            title="Sair do Sistema de Gestão e voltar ao Hub de Sistemas">
             <i data-lucide="layout-grid" class="w-3.5 h-3.5 text-amber-400"></i>
-            <span>Hub</span>
+            <span class="hidden sm:inline">Trocar Sistema</span>
+            <span class="sm:hidden">Hub</span>
           </button>
           <!-- SELETOR DE COMPETÊNCIA EM FORMATO DE CALENDÁRIO DE MESES -->
           <div id="competencia-calendar-wrapper" class="relative flex items-center gap-1 bg-indigo-50 p-1 rounded-xl border border-indigo-200 shadow-xs">
@@ -1685,8 +1641,7 @@ window.ZGestorApp = {
     const V = window.ZGestorViews;
 
     let novoHtml = '';
-    if (t === 'hub') novoHtml = V.renderHub(this.state);
-    else if (t === 'dashboard') novoHtml = V.renderDashboard(this.state);
+    if (t === 'dashboard') novoHtml = V.renderDashboard(this.state);
     else if (t === 'central_cliente') {
       if (user && user.cargo === 'CLIENTE') {
         novoHtml = V.renderCentralCliente(this.state);
@@ -8107,7 +8062,8 @@ window.ZGestorApp = {
         this.showToast(`Conta de "${novoUsr.nome}" ativada e sincronizada com sucesso!`, 'success');
       } else {
         db.login(novoUsr.email, senha);
-        this.state.currentTab = novoUsr.cargo === 'CLIENTE' ? 'central_cliente' : 'hub';
+        this.state.activeSystem = novoUsr.cargo === 'CLIENTE' ? 'zgestor' : 'hub';
+        this.state.currentTab = novoUsr.cargo === 'CLIENTE' ? 'central_cliente' : 'dashboard';
         this.showToast(`Conta ativada com sucesso! Bem-vindo(a) ao ZGestor, ${novoUsr.nome}!`, 'success');
       }
       this.renderAll();
@@ -11244,7 +11200,11 @@ Elabore um Plano de Ação Executivo com 3 prioridades operacionais imediatas e 
       localStorage.setItem('zgestor_escala_tela', prox);
     } catch (_) {}
     this.aplicarEscalaVisualizacao();
-    this.renderHeader();
+    if (this.state.activeSystem === 'hub') {
+      this.atualizarTelaHubSeAtiva();
+    } else {
+      this.renderHeader();
+    }
     this.agendarAtualizacaoRolagemHorizontal();
 
     const desc = {
@@ -11382,15 +11342,49 @@ Elabore um Plano de Ação Executivo com 3 prioridades operacionais imediatas e 
   },
 
   // ===========================================================================
-  // AÇÕES E MODAIS DO HUB CENTRAL ZIOTO (MURAL, BASE DE CONHECIMENTO & PORTAIS)
+  // CONTROLE DE SELEÇÃO DE SISTEMAS INDEPENDENTES NO HUB CENTRAL
   // ===========================================================================
+  acessarSistema(sistemaId = 'zgestor') {
+    if (sistemaId === 'zgestor') {
+      this.state.activeSystem = 'zgestor';
+      this.state.currentTab = 'dashboard'; // Abre sempre na Visão Geral original do Sistema de Gestão
+      this.renderAll();
+      return;
+    }
+    this.showToast('Este sistema será liberado assim que concluirmos sua implantação!', 'info');
+  },
+
+  voltarParaHub() {
+    const user = window.zgestorDB.getCurrentUser();
+    if (user && user.cargo === 'CLIENTE') return;
+    this.state.activeSystem = 'hub';
+    this.renderAll();
+  },
+
+  setFiltroHub(chave, valor) {
+    this.state[chave] = valor;
+    this.atualizarTelaHubSeAtiva();
+  },
+
+  atualizarTelaHubSeAtiva() {
+    const hubScreen = document.getElementById('app-hub-screen');
+    if (hubScreen && !hubScreen.hidden && this.state.activeSystem === 'hub') {
+      hubScreen.innerHTML = window.ZGestorViews.renderHub(this.state);
+      if (window.lucide) window.lucide.createIcons();
+    } else {
+      this.renderContentOnly();
+    }
+  },
+
   abrirTarefasFiltradasDoHub(statusFiltro = 'TODOS') {
+    this.state.activeSystem = 'zgestor';
     this.state.subTabTarefas = 'obrigacoes';
     this.state.filtroTarefaStatus = statusFiltro;
     this.navigate('tarefas');
   },
 
   definirVisaoTarefasCalendario() {
+    this.state.activeSystem = 'zgestor';
     this.state.subTabTarefas = 'obrigacoes';
     this.state.modoVisualizacaoTarefas = 'calendario';
     this.navigate('tarefas');
@@ -11403,18 +11397,12 @@ Elabore um Plano de Ação Executivo com 3 prioridades operacionais imediatas e 
       <div class="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
         <div class="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 space-y-4 text-xs">
           <div class="flex items-center justify-between pb-3 border-b border-slate-200">
-            <h3 class="text-base font-extrabold text-[#012147]">Sobre o Zioto Hub Central</h3>
+            <h3 class="text-base font-extrabold text-[#012147]">Sobre o Hub de Sistemas Zioto</h3>
             <button onclick="ZGestorApp.closeModal()" class="text-slate-400 hover:text-slate-700 text-xl font-bold cursor-pointer">×</button>
           </div>
           <p class="text-slate-600 leading-relaxed">
-            O <strong>Zioto Hub</strong> é a central de entrada do escritório <strong>Zioto Contabilidade</strong>, desenhada para reunir em uma única tela todos os sistemas atuais e os novos módulos que serão implantados, além de avisos da equipe, base interna de conhecimento e links rápidos.
+            O <strong>Hub Zioto</strong> separa os diferentes sistemas independentes do escritório. O primeiro card (<strong>Zioto Gestor</strong>) abre o Sistema de Gestão completo exatamente como você já utiliza (começando pela aba <strong>Visão Geral</strong>), e os demais espaços receberão os próximos sistemas conforme ficarem prontos.
           </p>
-          <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5 text-slate-700">
-            <div><strong>• Grade à Esquerda:</strong> Acesso rápido aos módulos ativos (Gestão, Honorários/Certidões, Z-IA, Carteira) e espaço preparado para novas ferramentas.</div>
-            <div><strong>• Mural & Radar:</strong> Comunicados oficiais para a equipe e acompanhamento em tempo real da competência.</div>
-            <div><strong>• Base de Conhecimento:</strong> Passo a passo padronizado das rotinas fiscais, contábeis e DP do escritório.</div>
-            <div><strong>• Retorno Rápido:</strong> Dentro de qualquer módulo do ZGestor, basta clicar no botão <strong>Hub</strong> no topo esquerdo para voltar aqui.</div>
-          </div>
           <div class="flex justify-end pt-2">
             <button type="button" onclick="ZGestorApp.closeModal()" class="px-5 py-2 rounded-xl bg-[#012147] hover:bg-indigo-800 text-white font-bold cursor-pointer">Entendi</button>
           </div>
@@ -11498,7 +11486,7 @@ Elabore um Plano de Ação Executivo com 3 prioridades operacionais imediatas e 
       window.zgestorDB.salvarAvisoHub({ tag, titulo, resumo });
       this.showToast('Novo aviso publicado no Hub!', 'success');
       this.openModalMuralHub();
-      this.renderContentOnly();
+      this.atualizarTelaHubSeAtiva();
     } catch (err) {
       this.showToast(err.message, 'error');
     }
@@ -11508,7 +11496,7 @@ Elabore um Plano de Ação Executivo com 3 prioridades operacionais imediatas e 
     try {
       window.zgestorDB.excluirAvisoHub(avisoId);
       this.openModalMuralHub();
-      this.renderContentOnly();
+      this.atualizarTelaHubSeAtiva();
     } catch (err) {
       this.showToast(err.message, 'error');
     }
@@ -11600,7 +11588,7 @@ Elabore um Plano de Ação Executivo com 3 prioridades operacionais imediatas e 
       window.zgestorDB.salvarArtigoBaseHub({ id: artigoId || undefined, setor, titulo, conteudo });
       this.closeModal();
       this.showToast('Procedimento salvo na Base de Conhecimento!', 'success');
-      this.renderContentOnly();
+      this.atualizarTelaHubSeAtiva();
     } catch (err) {
       this.showToast(err.message, 'error');
     }
@@ -11611,7 +11599,7 @@ Elabore um Plano de Ação Executivo com 3 prioridades operacionais imediatas e 
       window.zgestorDB.excluirArtigoBaseHub(artigoId);
       this.closeModal();
       this.showToast('Procedimento removido da Base de Conhecimento.', 'info');
-      this.renderContentOnly();
+      this.atualizarTelaHubSeAtiva();
     } catch (err) {
       this.showToast(err.message, 'error');
     }

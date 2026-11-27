@@ -7136,16 +7136,15 @@ window.ZGestorViews = {
   },
 
   // ===========================================================================
-  // CENTRAL ZIOTO HUB (TELA PÓS-LOGIN DO ECOSSISTEMA DO ESCRITÓRIO)
-  // Inspirada em Hubs Corporativos (Sistemas + Novidades/Radar + Base de Conhecimento)
+  // TELA INDEPENDENTE DO HUB CENTRAL (SEPARADOR DE SISTEMAS PÓS-LOGIN)
+  // Card 1 -> Abre o Sistema ZGestor completo (na aba Visão Geral original)
+  // Demais cards -> Slots para os novos sistemas independentes que serão criados
   // ===========================================================================
   renderHub(appState) {
     const db = window.zgestorDB;
     const user = db.getCurrentUser() || { nome: 'Usuário', cargo: 'COLABORADOR', departamento: 'GERAL' };
     const isAdmin = db.isAdmin();
-    const canSeeHon = db.canAccessModule('honorarios', user);
-    const comp = appState.competencia || '10/2026';
-    const nomeComp = db.formatarNomeCompetencia(comp);
+    const esc = db.getEscritorioConfig();
     const hub = db.getHubConfig();
     const filtroSetorBase = appState.filtroHubSetorBase || 'TODOS';
 
@@ -7155,33 +7154,13 @@ window.ZGestorViews = {
       .replace(/[^a-zA-ZÀ-ÿ]/g, '')
       .toUpperCase() || 'USUÁRIO';
 
-    // Indicadores operacionais rápidos para alimentar o Radar e os cards sem poluir
-    const rlsAtivo = appState.rlsFiltroSetor !== false;
-    const tarefasComp = db.getTarefasVisiveis(rlsAtivo).filter(t => t.competencia === comp);
-    const totalTar = tarefasComp.length;
-    const concluidasTar = tarefasComp.filter(t => {
-      const st = db.obterStatusSimplesTarefa(t);
-      return st === 'ENTREGUE' || st === 'CONFERIDO';
-    }).length;
-    const pctConcluido = totalTar > 0 ? Math.round((concluidasTar / totalTar) * 100) : 0;
-    const qtdRetificar = tarefasComp.filter(t => t.precisa_retificar).length;
-    const qtdEmpresasAtivas = (db.data.empresas || []).filter(e => e.status === 'ATIVA' || e.status === 'EM_ONBOARDING').length;
-
-    const cndsCriticas = db.getCNDs().filter(c => {
-      const cod = db.calcularStatusValidadeCND(c).codigo;
-      return cod === 'VENCIDA' || cod === 'PENDENCIA' || cod === 'VENCENDO';
-    }).length;
-    const alvarasCriticos = (db.data.alvaras || []).filter(a => {
-      const cod = db.calcularStatusAlvara(a).codigo;
-      return cod === 'VENCIDO' || cod === 'VENCENDO' || cod === 'ATENCAO';
-    }).length;
-    const totalAlertasReg = cndsCriticas + alvarasCriticos;
+    const iniciais = (user.avatar_iniciais || (user.nome || 'US').split(' ').map(n => n[0]).slice(0, 2).join('')).toUpperCase();
 
     // Aviso principal do Mural
     const avisoPrincipal = (hub.avisos && hub.avisos[0]) || {
-      tag: 'MURAL DO ESCRITÓRIO',
-      titulo: 'Bem-vindo ao novo Hub Central da Zioto Contabilidade!',
-      resumo: 'Acesse o sistema de gestão, assistente Z-IA, procedimentos internos e portais oficiais em um único lugar.',
+      tag: 'NOVIDADES',
+      titulo: 'Bem-vindo ao Hub Central da Zioto Contabilidade!',
+      resumo: 'Aqui ficam reunidos os sistemas independentes do escritório, comunicados oficiais e a base interna de conhecimento.',
       data: ''
     };
 
@@ -7191,94 +7170,126 @@ window.ZGestorViews = {
       return art.setor === filtroSetorBase || art.setor === 'GERAL';
     });
 
-    // Grade de produtos/ferramentas à esquerda (4 ativos + 2 slots de expansão p/ próximas ferramentas)
-    const modulosPrincipais = [
+    // Grade de Sistemas Independentes à Esquerda:
+    // APENAS o Sistema 1 (ZGestor Gestão) está ativo hoje e leva para o sistema completo como é hoje.
+    // Os demais 5 slots ficam reservados para os novos sistemas independentes que vamos decidir e criar.
+    const sistemasHub = [
       {
-        id: 'gestao',
+        id: 'zgestor',
         marcaMenor: 'zioto',
-        titulo: 'gestão',
-        corTitulo: 'text-[#012147]',
-        corDetalhe: 'text-amber-500',
-        subtitulo: 'Tarefas, fechamentos, guias e obrigações',
+        titulo: 'gestor',
+        subtitulo: 'Sistema de Gestão Contábil, Fiscal, DP e Regularidade',
         ativo: true,
-        acao: "ZGestorApp.navigate('dashboard')",
-        resumoRodape: `${pctConcluido}% concluído em ${comp}`
-      },
-      canSeeHon
-        ? {
-            id: 'honorarios',
-            marcaMenor: 'zioto',
-            titulo: 'honorários',
-            corTitulo: 'text-emerald-800',
-            corDetalhe: 'text-emerald-500',
-            subtitulo: 'Cobranças PIX, 13º, avulsos e NFS-e',
-            ativo: true,
-            acao: "ZGestorApp.navigate('honorarios')",
-            resumoRodape: 'Faturamento & Recibos'
-          }
-        : {
-            id: 'regularidade',
-            marcaMenor: 'zioto',
-            titulo: 'certidões',
-            corTitulo: 'text-teal-800',
-            corDetalhe: 'text-teal-500',
-            subtitulo: 'Monitoramento de CNDs e Alvarás',
-            ativo: true,
-            acao: "ZGestorApp.navigate('cnds')",
-            resumoRodape: totalAlertasReg > 0 ? `${totalAlertasReg} em atenção` : 'Regularidade em dia'
-          },
-      {
-        id: 'zia',
-        marcaMenor: 'zioto',
-        titulo: 'z-ia',
-        corTitulo: 'text-indigo-800',
-        corDetalhe: 'text-indigo-500',
-        subtitulo: 'Assistente fiscal, auditoria e comunicados',
-        ativo: true,
-        acao: "ZGestorApp.navigate('inteligencia_ia')",
-        resumoRodape: 'Inteligência Contábil'
+        acao: "ZGestorApp.acessarSistema('zgestor')"
       },
       {
-        id: 'empresas',
+        id: 'sistema_02',
         marcaMenor: 'zioto',
-        titulo: 'carteira',
-        corTitulo: 'text-slate-800',
-        corDetalhe: 'text-amber-500',
-        subtitulo: 'Empresas, PF doméstica e onboarding',
-        ativo: true,
-        acao: "ZGestorApp.navigate('empresas')",
-        resumoRodape: `${qtdEmpresasAtivas} cadastros ativos`
-      },
-      {
-        id: 'notas_xml',
-        marcaMenor: 'zioto',
-        titulo: 'fiscal & xml',
-        subtitulo: 'Automação de notas, conferência e apuração',
+        titulo: 'sistema 02',
+        subtitulo: 'Novo módulo independente (a definir)',
         ativo: false,
-        textoBotaoInativo: 'Em implantação'
+        textoBotaoInativo: 'Em breve'
       },
       {
-        id: 'certificados',
+        id: 'sistema_03',
         marcaMenor: 'zioto',
-        titulo: 'certificados',
-        subtitulo: 'Controle de certificados A1/A3 e procurações',
+        titulo: 'sistema 03',
+        subtitulo: 'Novo módulo independente (a definir)',
         ativo: false,
-        textoBotaoInativo: 'Em implantação'
+        textoBotaoInativo: 'Em breve'
+      },
+      {
+        id: 'sistema_04',
+        marcaMenor: 'zioto',
+        titulo: 'sistema 04',
+        subtitulo: 'Novo módulo independente (a definir)',
+        ativo: false,
+        textoBotaoInativo: 'Em breve'
+      },
+      {
+        id: 'sistema_05',
+        marcaMenor: 'zioto',
+        titulo: 'sistema 05',
+        subtitulo: 'Novo módulo independente (a definir)',
+        ativo: false,
+        textoBotaoInativo: 'Em breve'
+      },
+      {
+        id: 'sistema_06',
+        marcaMenor: 'zioto',
+        titulo: 'sistema 06',
+        subtitulo: 'Novo módulo independente (a definir)',
+        ativo: false,
+        textoBotaoInativo: 'Em breve'
       }
     ];
 
     return `
-      <div class="max-w-[1440px] mx-auto px-2 sm:px-4 lg:px-6 py-3 sm:py-5 space-y-5">
-        <!-- Saudação Principal no Estilo Hub -->
-        <div class="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h1 class="text-2xl sm:text-[28px] font-normal text-slate-800 tracking-tight">
-              Bem-vindo de volta, <strong class="font-extrabold text-[#012147]">${this.escapeHtml(primeiroNome)}!</strong>
-            </h1>
-            <p class="text-xs text-slate-500 mt-0.5">
-              Central de Sistemas, Informações e Procedimentos • Competência ativa: <strong class="text-slate-700">${this.escapeHtml(nomeComp)} (${this.escapeHtml(comp)})</strong>
-            </p>
+      ${db.modoHomologacaoLocal ? `
+        <div class="bg-teal-900 text-teal-50 px-3 sm:px-4 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] font-semibold w-full border-b border-teal-700">
+          <div class="flex items-center gap-2">
+            <span class="px-2 py-0.5 rounded-full bg-emerald-400 text-slate-950 font-black text-[10px] uppercase tracking-wider">🧪 Homologação Local</span>
+            <span>Ambiente isolado no seu PC (<strong>dev-local</strong>) — Nenhuma alteração aqui afeta o sistema oficial do escritório nem consome Vercel/Supabase.</span>
           </div>
+          <span class="font-mono text-[10px] text-teal-200">Oficial intacto em v1.5.4</span>
+        </div>
+      ` : ''}
+
+      <!-- Barra Superior Limpa do Hub (Estilo Sittax) -->
+      <header class="bg-white border-b border-slate-200 px-4 sm:px-8 py-3 shadow-2xs w-full sticky top-0 z-30">
+        <div class="max-w-[1440px] mx-auto flex items-center justify-between gap-3">
+          <div class="flex items-center gap-3">
+            <div class="w-10 h-10 rounded-xl bg-[#012147] border border-slate-800 p-1.5 flex items-center justify-center shadow-sm shrink-0">
+              <img src="${esc.logo_data_url || './assets/logo-contabil.svg'}" alt="Zioto" class="w-full h-full object-contain" onerror="this.style.display='none'" />
+            </div>
+            <div class="leading-tight">
+              <div class="flex items-center gap-2">
+                <span class="font-black tracking-tight text-lg text-[#012147]">${this.escapeHtml((esc.marca_titulo || 'ZIOTO').toLowerCase())}</span>
+                <span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-extrabold uppercase tracking-wider">Hub</span>
+              </div>
+              <span class="text-[10.5px] font-semibold text-slate-400">${this.escapeHtml(esc.razao_social || 'Zioto Contabilidade')}</span>
+            </div>
+          </div>
+
+          <div class="flex items-center gap-2.5 sm:gap-3.5">
+            <button
+              type="button"
+              onclick="ZGestorApp.ciclarEscalaVisualizacao()"
+              class="hidden md:inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 transition cursor-pointer"
+              title="Ajustar escala da tela (Auto / 100% / 90% / 82%)">
+              <i data-lucide="monitor" class="w-3.5 h-3.5 text-slate-600"></i>
+              <span>Tela: ${window.ZGestorApp ? window.ZGestorApp.obterRotuloEscalaVisualizacao() : 'Auto'}</span>
+            </button>
+
+            <div class="flex items-center gap-2 bg-slate-50 border border-slate-200 px-2.5 py-1 rounded-full">
+              <div class="w-8 h-8 rounded-full bg-[#012147] text-amber-400 font-black text-xs flex items-center justify-center border-2 border-amber-400/70">
+                ${iniciais}
+              </div>
+              <div class="hidden sm:flex flex-col text-left pr-1">
+                <span class="text-xs font-bold text-slate-800 leading-tight max-w-[150px] truncate">${this.escapeHtml(user.nome || 'Usuário')}</span>
+                <span class="text-[10px] font-semibold text-slate-500 leading-tight">${user.cargo === 'ADMIN' ? 'Administrador' : `Setor ${this.escapeHtml(user.departamento || 'Geral')}`}</span>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onclick="ZGestorApp.logout()"
+              class="p-2 sm:px-3 sm:py-1.5 rounded-xl bg-slate-100 hover:bg-rose-50 text-slate-700 hover:text-rose-700 border border-slate-200 text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
+              title="Encerrar sessão">
+              <i data-lucide="log-out" class="w-3.5 h-3.5 text-rose-600"></i>
+              <span class="hidden sm:inline">Sair</span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <!-- Corpo Central do Hub -->
+      <main class="flex-1 w-full max-w-[1440px] mx-auto px-4 sm:px-8 py-6 sm:py-8 space-y-6">
+        <!-- Saudação Principal -->
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <h1 class="text-2xl sm:text-[28px] font-normal text-slate-800 tracking-tight">
+            Bem-vindo de volta, <strong class="font-extrabold text-[#012147]">${this.escapeHtml(primeiroNome)}!</strong>
+          </h1>
 
           <div class="flex items-center gap-2">
             ${isAdmin ? `
@@ -7287,32 +7298,32 @@ window.ZGestorViews = {
                 onclick="ZGestorApp.openModalMuralHub()"
                 class="px-3.5 py-2 rounded-full bg-white hover:bg-indigo-50 text-slate-700 hover:text-indigo-800 border border-slate-200 shadow-2xs text-xs font-bold flex items-center gap-1.5 transition cursor-pointer">
                 <i data-lucide="megaphone" class="w-3.5 h-3.5 text-amber-500"></i>
-                <span>Gerenciar Mural (${(hub.avisos || []).length})</span>
+                <span>Editar Mural (${(hub.avisos || []).length})</span>
               </button>
             ` : ''}
             <button
               type="button"
               onclick="ZGestorApp.openModalAjudaHub()"
-              title="Sobre o Zioto Hub"
+              title="Sobre o Hub de Sistemas"
               class="w-10 h-10 rounded-full bg-white hover:bg-slate-50 border border-slate-200 shadow-2xs flex items-center justify-center text-amber-600 hover:text-amber-700 transition cursor-pointer">
               <i data-lucide="help-circle" class="w-5 h-5"></i>
             </button>
           </div>
         </div>
 
-        <!-- Container Principal Branco Arredondado (Layout Hub) -->
-        <div class="bg-white rounded-3xl border border-slate-200/90 shadow-sm p-4 sm:p-6 lg:p-7">
+        <!-- Container Branco Principal Separando Sistemas (Esq) e Informações (Dir) -->
+        <div class="bg-white rounded-3xl border border-slate-200/90 shadow-sm p-5 sm:p-7">
           <div class="grid grid-cols-1 xl:grid-cols-12 gap-6 items-stretch">
 
-            <!-- COLUNA ESQUERDA (5 cols): GRADE DE MÓDULOS E FERRAMENTAS DO ECOSSISTEMA -->
+            <!-- COLUNA ESQUERDA (5 cols): SISTEMAS INDEPENDENTES DO ESCRITÓRIO -->
             <div class="xl:col-span-5 grid grid-cols-1 sm:grid-cols-2 gap-4 content-between">
-              ${modulosPrincipais.map(mod => {
+              ${sistemasHub.map(mod => {
                 if (!mod.ativo) {
                   return `
-                    <div class="rounded-2xl bg-gradient-to-b from-slate-300/90 via-slate-200/90 to-slate-100 border border-slate-200/90 p-5 flex flex-col justify-between text-center min-h-[178px] shadow-2xs">
+                    <div class="rounded-2xl bg-gradient-to-b from-slate-300/85 via-slate-200/80 to-slate-100 border border-slate-200/90 p-5 flex flex-col justify-between text-center min-h-[180px] shadow-2xs">
                       <div class="pt-1">
-                        <div class="inline-flex items-baseline justify-center gap-1 select-none">
-                          <span class="w-2 h-6 rounded-full bg-slate-500/70 inline-block mr-1 self-center"></span>
+                        <div class="inline-flex items-center justify-center gap-1.5 select-none">
+                          <span class="w-2 h-6 rounded-full bg-slate-500/60 inline-block"></span>
                           <div class="text-left leading-none">
                             <span class="block text-[10px] font-bold uppercase tracking-widest text-slate-500">${this.escapeHtml(mod.marcaMenor)}</span>
                             <span class="block text-xl font-black tracking-tight text-slate-600">${this.escapeHtml(mod.titulo)}</span>
@@ -7324,8 +7335,8 @@ window.ZGestorViews = {
                       </div>
                       <button
                         type="button"
-                        onclick="ZGestorApp.showToast('Módulo reservado no Hub para nossas próximas implementações!', 'info')"
-                        class="mt-4 w-full py-2.5 px-4 rounded-xl bg-white hover:bg-slate-50 text-slate-600 font-extrabold text-xs border border-slate-200 shadow-2xs transition cursor-pointer">
+                        onclick="ZGestorApp.showToast('Espaço reservado para os próximos sistemas que vamos definir e criar!', 'info')"
+                        class="mt-4 w-full py-2.5 px-4 rounded-xl bg-white hover:bg-slate-50 text-slate-500 font-extrabold text-xs border border-slate-200 shadow-2xs transition cursor-pointer">
                         ${this.escapeHtml(mod.textoBotaoInativo || 'Em breve')}
                       </button>
                     </div>
@@ -7333,28 +7344,23 @@ window.ZGestorViews = {
                 }
 
                 return `
-                  <div class="rounded-2xl bg-slate-50/80 hover:bg-white border border-slate-200/90 hover:border-indigo-300 p-5 flex flex-col justify-between text-center min-h-[178px] transition shadow-2xs hover:shadow-md group">
-                    <div>
+                  <div class="rounded-2xl bg-slate-50/80 hover:bg-white border-2 border-slate-200 hover:border-[#012147] p-5 flex flex-col justify-between text-center min-h-[180px] transition shadow-xs hover:shadow-md group">
+                    <div class="pt-1">
                       <div class="inline-flex items-center justify-center gap-1.5 select-none">
-                        <span class="w-2.5 h-7 rounded-full bg-amber-500 group-hover:bg-indigo-600 transition inline-block"></span>
+                        <span class="w-2.5 h-7 rounded-full bg-amber-500 group-hover:bg-[#012147] transition inline-block"></span>
                         <div class="text-left leading-none">
                           <span class="block text-[10px] font-extrabold uppercase tracking-widest text-slate-400">${this.escapeHtml(mod.marcaMenor)}</span>
-                          <span class="block text-2xl font-black tracking-tight ${mod.corTitulo}">${this.escapeHtml(mod.titulo)}</span>
+                          <span class="block text-2xl font-black tracking-tight text-[#012147]">${this.escapeHtml(mod.titulo)}</span>
                         </div>
                       </div>
-                      <p class="text-[11.5px] text-slate-500 font-medium mt-2.5 leading-snug px-1">
+                      <p class="text-[11.5px] text-slate-600 font-medium mt-2.5 leading-snug px-1">
                         ${this.escapeHtml(mod.subtitulo)}
                       </p>
-                      ${mod.resumoRodape ? `
-                        <span class="inline-block mt-1.5 px-2 py-0.5 rounded-full bg-white border border-slate-200 text-[10px] font-bold text-slate-600">
-                          ${this.escapeHtml(mod.resumoRodape)}
-                        </span>
-                      ` : ''}
                     </div>
                     <button
                       type="button"
                       onclick="${mod.acao}"
-                      class="mt-3.5 w-full py-2.5 px-4 rounded-xl bg-[#012147] hover:bg-indigo-700 text-white font-extrabold text-xs shadow-sm transition cursor-pointer">
+                      class="mt-4 w-full py-2.5 px-4 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-extrabold text-xs shadow-sm transition cursor-pointer">
                       Acessar
                     </button>
                   </div>
@@ -7362,29 +7368,29 @@ window.ZGestorViews = {
               }).join('')}
             </div>
 
-            <!-- COLUNA DIREITA (7 cols): NOVIDADES/RADAR + BASE DE CONHECIMENTO + ATALHOS -->
+            <!-- COLUNA DIREITA (7 cols): NOVIDADES, TREINAMENTOS, BASE DE CONHECIMENTO & ATALHOS -->
             <div class="xl:col-span-7 flex flex-col justify-between gap-5">
 
-              <!-- BLOCO SUPERIOR: MURAL DE NOVIDADES & RADAR DO ESCRITÓRIO -->
+              <!-- BLOCO SUPERIOR: NOVIDADES + TREINAMENTOS INTERNOS -->
               <div class="rounded-2xl border border-slate-200/90 bg-white p-4 sm:p-5 shadow-2xs">
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <!-- Subcard 1: Novidades / Mural Interno -->
+                  <!-- Novidades / Mural -->
                   <div class="flex flex-col">
                     <div class="flex items-center justify-between mb-2.5">
-                      <h3 class="text-sm font-extrabold text-slate-800">Mural & Novidades</h3>
+                      <h3 class="text-sm font-extrabold text-slate-800">Novidades</h3>
                       <button
                         type="button"
                         onclick="ZGestorApp.openModalMuralHub()"
                         class="text-[11px] font-bold text-indigo-600 hover:text-indigo-800 cursor-pointer">
-                        Ver todos (${(hub.avisos || []).length})
+                        Ver mural (${(hub.avisos || []).length})
                       </button>
                     </div>
                     <div
                       onclick="ZGestorApp.openModalMuralHub()"
-                      class="flex-1 rounded-2xl p-4 bg-gradient-to-br from-amber-500 via-orange-500 to-rose-500 text-white shadow-sm flex flex-col justify-between min-h-[168px] cursor-pointer hover:brightness-[1.03] transition relative overflow-hidden">
-                      <div class="space-y-1.5 relative z-10">
+                      class="flex-1 rounded-2xl p-4 bg-gradient-to-br from-amber-500 via-orange-500 to-rose-500 text-white shadow-sm flex flex-col justify-between min-h-[168px] cursor-pointer hover:brightness-[1.03] transition">
+                      <div class="space-y-1.5">
                         <span class="inline-block px-2 py-0.5 rounded-md bg-slate-950/35 text-[9.5px] font-black uppercase tracking-wider">
-                          ${this.escapeHtml(avisoPrincipal.tag || 'AVISO INTERNO')}
+                          ${this.escapeHtml(avisoPrincipal.tag || 'COMUNICADO')}
                         </span>
                         <h4 class="text-sm sm:text-[15px] font-black leading-snug">
                           ${this.escapeHtml(avisoPrincipal.titulo)}
@@ -7393,65 +7399,48 @@ window.ZGestorViews = {
                           ${this.escapeHtml(avisoPrincipal.resumo)}
                         </p>
                       </div>
-                      <div class="pt-3 flex items-center justify-between relative z-10">
+                      <div class="pt-3 flex items-center justify-between">
                         <span class="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-emerald-600 text-white text-[10.5px] font-extrabold shadow-xs">
-                          Abrir comunicado →
+                          Ver comunicados →
                         </span>
                         ${avisoPrincipal.data ? `<span class="text-[10px] font-bold text-white/85">${this.escapeHtml(avisoPrincipal.data)}</span>` : ''}
                       </div>
                     </div>
                   </div>
 
-                  <!-- Subcard 2: Pulso / Radar Rápido da Competência -->
+                  <!-- Academia / Padronização Zioto -->
                   <div class="flex flex-col">
                     <div class="flex items-center justify-between mb-2.5">
-                      <h3 class="text-sm font-extrabold text-slate-800">Radar da Competência (${this.escapeHtml(comp)})</h3>
-                      <span class="text-[11px] font-bold text-emerald-700">${pctConcluido}% entregue</span>
+                      <h3 class="text-sm font-extrabold text-slate-800">Padronização & Rotinas</h3>
+                      <span class="text-[11px] font-semibold text-slate-400">Equipe Zioto</span>
                     </div>
-                    <div class="flex-1 rounded-2xl p-4 bg-gradient-to-br from-[#012147] via-slate-900 to-indigo-950 text-white shadow-sm flex flex-col justify-between min-h-[168px]">
-                      <div>
-                        <div class="flex items-center justify-between text-[11px] text-slate-300 mb-1.5">
-                          <span>Obrigações concluídas</span>
-                          <strong class="text-white font-extrabold">${concluidasTar} / ${totalTar}</strong>
-                        </div>
-                        <div class="w-full h-2 rounded-full bg-white/15 overflow-hidden">
-                          <div class="h-full bg-emerald-400 rounded-full transition-all" style="width: ${pctConcluido}%"></div>
-                        </div>
-
-                        <div class="grid grid-cols-2 gap-2 mt-3.5">
-                          <button
-                            type="button"
-                            onclick="ZGestorApp.abrirTarefasFiltradasDoHub('RETIFICAR')"
-                            class="text-left p-2 rounded-xl bg-white/10 hover:bg-white/15 border border-white/10 transition cursor-pointer">
-                            <span class="block text-[10px] uppercase font-bold text-amber-300">🔄 P/ Retificar</span>
-                            <strong class="text-base font-black text-white">${qtdRetificar}</strong>
-                          </button>
-                          <button
-                            type="button"
-                            onclick="ZGestorApp.navigate('cnds')"
-                            class="text-left p-2 rounded-xl bg-white/10 hover:bg-white/15 border border-white/10 transition cursor-pointer">
-                            <span class="block text-[10px] uppercase font-bold text-rose-300">CNDs & Alvarás</span>
-                            <strong class="text-base font-black text-white">${totalAlertasReg} alerta(s)</strong>
-                          </button>
-                        </div>
+                    <div
+                      onclick="ZGestorApp.openModalNovoArtigoHub()"
+                      class="flex-1 rounded-2xl p-4 bg-gradient-to-br from-[#012147] via-slate-900 to-indigo-950 text-white shadow-sm flex flex-col justify-between min-h-[168px] ${isAdmin ? 'cursor-pointer hover:brightness-110 transition' : ''}">
+                      <div class="space-y-2">
+                        <span class="inline-block px-2 py-0.5 rounded-md bg-amber-400 text-slate-950 text-[9.5px] font-black uppercase tracking-wider">
+                          MANUAL DO ESCRITÓRIO
+                        </span>
+                        <h4 class="text-sm sm:text-[15px] font-extrabold leading-snug">
+                          Padronize processos fiscais, contábeis e DP em um só lugar
+                        </h4>
+                        <p class="text-[11px] text-slate-300 leading-relaxed">
+                          Consulte na Base de Conhecimento abaixo os procedimentos oficiais do escritório para manter toda a equipe alinhada.
+                        </p>
                       </div>
-
-                      <button
-                        type="button"
-                        onclick="ZGestorApp.navigate('tarefas')"
-                        class="mt-3 w-full py-1.5 px-3 rounded-xl bg-white/15 hover:bg-white/25 text-white text-[11px] font-bold flex items-center justify-center gap-1.5 transition cursor-pointer">
-                        <span>Ir direto para Tarefas & Fechamentos</span>
-                        <span>→</span>
-                      </button>
+                      <div class="pt-3 flex items-center justify-between text-[11px] font-bold text-amber-300">
+                        <span>${(hub.artigos || []).length} guia(s) disponível(is)</span>
+                        ${isAdmin ? `<span>+ Cadastrar guia →</span>` : ''}
+                      </div>
                     </div>
                   </div>
                 </div>
               </div>
 
-              <!-- BLOCO INFERIOR: BASE DE CONHECIMENTO (ESQ) + 2 CARDS RÁPIDOS (DIR) -->
+              <!-- BLOCO INFERIOR: BASE DE CONHECIMENTO (ESQ) + 2 CARDS LATERAIS (DIR) -->
               <div class="grid grid-cols-1 md:grid-cols-12 gap-4 items-stretch flex-1">
 
-                <!-- Base de Conhecimento & POPs do Escritório -->
+                <!-- Base de Conhecimento -->
                 <div class="md:col-span-8 rounded-2xl border border-slate-200/90 bg-white p-4 sm:p-5 flex flex-col justify-between shadow-2xs">
                   <div>
                     <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
@@ -7469,7 +7458,7 @@ window.ZGestorViews = {
                       <div class="flex items-center gap-1.5 text-xs">
                         <span class="text-slate-400 font-medium">Setor:</span>
                         <select
-                          onchange="ZGestorApp.setFiltro('filtroHubSetorBase', this.value)"
+                          onchange="ZGestorApp.setFiltroHub('filtroHubSetorBase', this.value)"
                           class="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-xs font-bold text-slate-700 focus:outline-none focus:border-indigo-500 cursor-pointer">
                           <option value="TODOS" ${filtroSetorBase === 'TODOS' ? 'selected' : ''}>Todos</option>
                           <option value="FISCAL" ${filtroSetorBase === 'FISCAL' ? 'selected' : ''}>Fiscal</option>
@@ -7489,67 +7478,52 @@ window.ZGestorViews = {
                         <button
                           type="button"
                           onclick="ZGestorApp.openModalLerArtigoHub('${art.id}')"
-                          class="w-full text-left p-3.5 rounded-xl bg-slate-50/90 hover:bg-indigo-50/60 border border-slate-200/80 hover:border-indigo-200 flex items-center justify-between gap-3 transition group cursor-pointer">
+                          class="w-full text-left p-3.5 rounded-xl bg-slate-50/90 hover:bg-amber-50/50 border border-slate-200/80 hover:border-amber-300 flex items-center justify-between gap-3 transition group cursor-pointer">
                           <div class="flex items-center gap-3 min-w-0">
-                            <div class="w-8 h-8 rounded-xl bg-white border border-slate-200 flex items-center justify-center text-amber-600 group-hover:text-indigo-600 shrink-0 shadow-2xs">
+                            <div class="w-8 h-8 rounded-xl bg-white border border-slate-200 flex items-center justify-center text-amber-600 shrink-0 shadow-2xs">
                               <i data-lucide="${this.escapeHtml(art.icone || 'book-open')}" class="w-4 h-4"></i>
                             </div>
                             <div class="min-w-0">
-                              <span class="block text-xs font-bold text-slate-800 group-hover:text-indigo-950 truncate">
+                              <span class="block text-xs font-bold text-slate-800 truncate">
                                 ${this.escapeHtml(art.titulo)}
                               </span>
                               <span class="text-[10px] font-semibold text-slate-400 uppercase">${this.escapeHtml(art.setor)}</span>
                             </div>
                           </div>
-                          <span class="text-amber-600 group-hover:text-indigo-600 font-bold text-sm shrink-0 transition group-hover:translate-x-0.5">→</span>
+                          <span class="text-amber-600 font-bold text-sm shrink-0 transition group-hover:translate-x-0.5">→</span>
                         </button>
                       `).join('')}
                     </div>
                   </div>
                 </div>
 
-                <!-- 2 Cards Empilhados à Direita (Portais & Links + Financeiro / Equipe) -->
+                <!-- 2 Cards Empilhados à Direita (Portais Externos & Suporte/Acessos) -->
                 <div class="md:col-span-4 flex flex-col gap-4 justify-between">
                   <button
                     type="button"
                     onclick="ZGestorApp.openModalLinksUteisHub()"
-                    class="flex-1 rounded-2xl border border-slate-200/90 bg-white hover:bg-slate-50 hover:border-indigo-300 p-4 flex flex-col items-center justify-center text-center gap-2 shadow-2xs hover:shadow-sm transition cursor-pointer min-h-[112px]">
-                    <div class="w-10 h-10 rounded-2xl bg-indigo-50 text-indigo-700 flex items-center justify-center">
-                      <i data-lucide="external-link" class="w-5 h-5"></i>
+                    class="flex-1 rounded-2xl border border-slate-200/90 bg-white hover:bg-slate-50 hover:border-amber-300 p-4 flex flex-col items-center justify-center text-center gap-2 shadow-2xs hover:shadow-sm transition cursor-pointer min-h-[112px]">
+                    <div class="w-10 h-10 rounded-2xl bg-slate-100 text-slate-700 flex items-center justify-center">
+                      <i data-lucide="globe" class="w-5 h-5"></i>
                     </div>
                     <div>
-                      <span class="block text-sm font-extrabold text-slate-800">Portais & Links</span>
+                      <span class="block text-sm font-extrabold text-slate-800">Portais Oficiais</span>
                       <span class="block text-[10.5px] text-slate-500">e-CAC, Simples, SIARE, eSocial</span>
                     </div>
                   </button>
 
-                  ${canSeeHon ? `
-                    <button
-                      type="button"
-                      onclick="ZGestorApp.navigate('honorarios')"
-                      class="flex-1 rounded-2xl border border-slate-200/90 bg-white hover:bg-emerald-50/40 hover:border-emerald-300 p-4 flex flex-col items-center justify-center text-center gap-2 shadow-2xs hover:shadow-sm transition cursor-pointer min-h-[112px]">
-                      <div class="w-10 h-10 rounded-2xl bg-emerald-50 text-emerald-700 flex items-center justify-center">
-                        <i data-lucide="receipt" class="w-5 h-5"></i>
-                      </div>
-                      <div>
-                        <span class="block text-sm font-extrabold text-slate-800">Financeiro</span>
-                        <span class="block text-[10.5px] text-slate-500">Honorários, PIX & NFS-e</span>
-                      </div>
-                    </button>
-                  ` : `
-                    <button
-                      type="button"
-                      onclick="ZGestorApp.definirVisaoTarefasCalendario()"
-                      class="flex-1 rounded-2xl border border-slate-200/90 bg-white hover:bg-indigo-50/40 hover:border-indigo-300 p-4 flex flex-col items-center justify-center text-center gap-2 shadow-2xs hover:shadow-sm transition cursor-pointer min-h-[112px]">
-                      <div class="w-10 h-10 rounded-2xl bg-amber-50 text-amber-700 flex items-center justify-center">
-                        <i data-lucide="calendar-clock" class="w-5 h-5"></i>
-                      </div>
-                      <div>
-                        <span class="block text-sm font-extrabold text-slate-800">Agenda Fiscal</span>
-                        <span class="block text-[10.5px] text-slate-500">Calendário de vencimentos</span>
-                      </div>
-                    </button>
-                  `}
+                  <button
+                    type="button"
+                    onclick="ZGestorApp.openModalAjudaHub()"
+                    class="flex-1 rounded-2xl border border-slate-200/90 bg-white hover:bg-slate-50 hover:border-amber-300 p-4 flex flex-col items-center justify-center text-center gap-2 shadow-2xs hover:shadow-sm transition cursor-pointer min-h-[112px]">
+                    <div class="w-10 h-10 rounded-2xl bg-slate-100 text-slate-700 flex items-center justify-center">
+                      <i data-lucide="headphones" class="w-5 h-5"></i>
+                    </div>
+                    <div>
+                      <span class="block text-sm font-extrabold text-slate-800">Suporte Interno</span>
+                      <span class="block text-[10.5px] text-slate-500">Ajuda & Informações do Hub</span>
+                    </div>
+                  </button>
                 </div>
 
               </div>
@@ -7557,7 +7531,7 @@ window.ZGestorViews = {
 
           </div>
         </div>
-      </div>
+      </main>
     `;
   }
 
