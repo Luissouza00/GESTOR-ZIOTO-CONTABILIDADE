@@ -51,11 +51,33 @@ function classify(path, fields, body, ref) {
 }
 
 function precedent(fields, body) {
-  if (fields.revogada === 'true' || /cancelad|revisad|desafetad/i.test(fields.situacao || '')) return [];
-  if (normalize(fields.tipo || '') === 'sumula') {
-    const text = body.match(/^Enunciado[ \t]*\r?\n([\s\S]*?)(?=^[ \t]*(?:Órgão Julgador|Data da Decisão|Fonte|Referência Legislativa)\b|$(?![\s\S]))/im)?.[1]?.trim();
-    return text ? [{ text, search: body.slice(0, 750), kind: 'precedent' }] : [];
+  if (fields.revogada === 'true' || /cancelad|revisad|desafetad|revogad/i.test(fields.situacao || '')) return [];
+  const tipoNorm = normalize(fields.tipo || '');
+
+  // Súmula Vinculante do STF (enunciado fica em ## Questão)
+  if (tipoNorm === 'sumula vinculante') {
+    const q = body.match(/^## Questão[^\S\n]*\r?\n([\s\S]*?)(?=^## |$(?![\s\S]))/im)?.[1]?.trim();
+    return q ? [{ text: q, search: body.slice(0, 800), status: fields.situacao || 'Vigente', kind: 'precedent' }] : [];
   }
+
+  // Súmula comum do STJ ou do STF
+  if (tipoNorm === 'sumula') {
+    const stjText = body.match(/^Enunciado[ \t]*\r?\n([\s\S]*?)(?=^[ \t]*(?:Órgão Julgador|Data da Decisão|Fonte|Referência Legislativa)\b|$(?![\s\S]))/im)?.[1]?.trim();
+    if (stjText) return [{ text: stjText, search: body.slice(0, 750), kind: 'precedent' }];
+    const stfText = body.match(/^SÚMULA\s+\d+[ \t]*\r?\n([\s\S]*?)(?=^[ \t]*(?:Data de Aprovação|Fonte|Referência)\b|$(?![\s\S]))/im)?.[1]?.trim();
+    return stfText ? [{ text: stfText, search: body.slice(0, 750), status: 'Vigente', kind: 'precedent' }] : [];
+  }
+
+  // Tema de Repercussão Geral do STF (## Tese + ## Questão)
+  if (tipoNorm.includes('repercussao geral')) {
+    const tese = body.match(/^## Tese[^\S\n]*\r?\n([\s\S]*?)(?=^## |$(?![\s\S]))/im)?.[1]?.trim() || '';
+    const questao = body.match(/^## Questão[^\S\n]*\r?\n([\s\S]*?)(?=^## |$(?![\s\S]))/im)?.[1]?.trim() || '';
+    const situation = fields.situacao || '';
+    if (!tese || /^n[aã]o informado$/i.test(tese) || /cancelad|revisad|desafetad|sem repercussao/i.test(situation)) return [];
+    return [{ text: tese, search: `${questao} ${fields.titulo || ''}`, status: situation, kind: 'precedent' }];
+  }
+
+  // Tema Repetitivo do STJ
   return body.split(/^## Registro .+$/m).flatMap(record => {
     const section = key => record.match(new RegExp(`^### ${key}[^\\S\\n]*\\n([\\s\\S]*?)(?=^### |$(?![\\s\\S]))`, 'im'))?.[1]?.trim() || '';
     const thesis = section('teseFirmada');
@@ -68,18 +90,20 @@ function precedent(fields, body) {
 function documentEntries(path, text) {
   const [fields, body] = metadata(text);
   const isStj = /^Fontes-Leis\/jurisprudencia\/stj\//i.test(path);
+  const isStf = /^Fontes-Leis\/jurisprudencia\/stf\//i.test(path);
+  const isCourt = isStj || isStf;
   const ref = identify(path, fields, body);
   const partial = /retifica|\brepublica/.test(normalize(fields.versao_texto || ''));
   const status = fields.revogada === 'true' ? 'Revogada' : partial ? 'Publicação parcial' : fields.revogada === 'false' && /vigente|compilad/.test(normalize(fields.versao_texto || '')) ? 'Vigente' : fields.situacao || 'Vigência não informada';
   const title = fields.titulo || path.split('/').at(-1);
-  const area = isStj ? 'stj' : classify(path, fields, body, ref);
+  const area = isStj ? 'stj' : isStf ? 'stf' : classify(path, fields, body, ref);
   const isConsultation = /solucao de consulta|consulta de contribuinte|orientacao tributaria/i.test(normalize(title));
-  const articles = isStj || isConsultation ? [] : splitArticles(body);
-  const chunks = isStj ? precedent(fields, body) : isConsultation ?
+  const articles = isCourt || isConsultation ? [] : splitArticles(body);
+  const chunks = isCourt ? precedent(fields, body) : isConsultation ?
     [{ text: fields.ementa || body.trim(), kind: 'consultation' }] :
     articles.length ? articles.map(article => ({ ...article, kind: 'article' })) : partial ? [] :
     body.split(/\r?\n\s*\r?\n/).map(text => text.trim()).filter(text => text.length >= 40).map(text => ({ text, kind: 'bulletin' }));
-  return { ...ref, title, area, status, source: fields.fonte || '', version: fields.versao_texto || '', number: isStj ? fields.numero || '' : ref.number, chunks };
+  return { ...ref, title, area, status, source: fields.fonte || '', version: fields.versao_texto || '', number: isCourt ? fields.numero || '' : ref.number, chunks };
 }
 
 function open(base, write = false) {
@@ -111,7 +135,7 @@ async function* walk(base, folder) {
   for (const entry of entries) {
     if (entry.name.startsWith('.') || /^(?:_?leia-me|readme|licen[cs]e?|_regras-para-ia)[.-]/i.test(entry.name)) continue;
     const path = folder + '/' + entry.name;
-    if (/^Fontes-Leis\/jurisprudencia\/(?!stj(?:\/|$))/i.test(path)) continue;
+    if (/^Fontes-Leis\/jurisprudencia\/(?!(?:stj|stf)(?:\/|$))/i.test(path)) continue;
     if (entry.isDirectory()) yield* walk(base, path);
     else if (entry.isFile() && extensions.has(extname(entry.name).toLowerCase())) yield path;
   }
@@ -218,30 +242,57 @@ export function indexSource(base, id) {
 
 export function searchIndex(base, area, question, query, article) {
   const ref = statuteReference(question);
-  const precedentRef = normalize(question).match(/\b(sumula|tema(?: repetitivo)?)\s*(?:n[º°o.]?\s*)?(\d+)/);
+  const precedentRef = normalize(question).match(/\b(sumula(?: vinculante)?|tema(?: repetitivo| de repercussao geral)?)\s*(?:n[º°o.]?\s*)?(\d+)/);
   const match = query.slice(0, 25).map(term => '"' + term + '"').join(' OR ');
   return readIndex(base, db => {
-    const clauses = ['s.area=?', "s.status != 'Revogada'"];
-    const params = [area];
-    if (article) { clauses.push('c.article_key=?'); params.push(articleKey(article)); }
-    if (ref) {
-      clauses.push('s.type=? AND s.number=?');
-      params.push(ref.type, ref.number);
-      if (ref.year) { clauses.push('s.year=?'); params.push(ref.year); }
-    }
     const fields = 's.id AS sourceId, s.title AS file, s.path, s.type, s.number, s.year, s.version, s.source AS origin, c.kind, c.status, c.article, c.text';
     const source = 'FROM chunks c JOIN sources s ON s.id=c.source_id';
-    const filter = clauses.join(' AND ');
-    const canMatch = match && !(article && ref);
-    const select = (kind, statutesOnly = false) => canMatch ? db.prepare(`SELECT ${fields} ${source} JOIN search_text ON search_text.rowid=c.id
-      WHERE ${filter} AND c.kind=? ${statutesOnly ? "AND s.type IN ('lei','lc','decreto','ec')" : ''} AND search_text MATCH ?
-      ORDER BY bm25(search_text, 1.0, 2.0) LIMIT ?`).all(...params, kind, match, kind === 'article' ? 80 : 24) :
-      article || ref ? db.prepare(`SELECT ${fields} ${source} WHERE ${filter} AND c.kind=? ORDER BY c.id LIMIT 90`).all(...params, kind) : [];
-    const legal = [...select('article'), ...(canMatch && !ref ? select('article', true) : []), ...select('bulletin')];
-    const consultations = article || precedentRef ? [] : select('consultation');
-    const stj = precedentRef ? db.prepare(`SELECT ${fields} ${source} WHERE s.area='stj' AND c.kind='precedent' AND s.number=? AND s.title LIKE ? LIMIT 8`)
-      .all(precedentRef[2], precedentRef[1] === 'sumula' ? 'Súmula%' : 'Tema%') :
-      match ? db.prepare(`SELECT ${fields} ${source} JOIN search_text ON search_text.rowid=c.id WHERE s.area='stj' AND c.kind='precedent' AND search_text MATCH ? ORDER BY bm25(search_text) LIMIT 35`).all(match) : [];
-    return { legal, stj, consultations, ref, explicitPrecedent: Boolean(precedentRef) };
+
+    const runAreaSearch = (targetArea, useRef) => {
+      const clauses = ['s.area=?', "s.status != 'Revogada'"];
+      const params = [targetArea];
+      if (article) { clauses.push('c.article_key=?'); params.push(articleKey(article)); }
+      if (useRef && ref) {
+        clauses.push('s.type=? AND s.number=?');
+        params.push(ref.type, ref.number);
+        if (ref.year) { clauses.push('s.year=?'); params.push(ref.year); }
+      }
+      const filter = clauses.join(' AND ');
+      const canMatch = match && !(article && useRef && ref);
+      const select = (kind, statutesOnly = false) => canMatch ? db.prepare(`SELECT ${fields} ${source} JOIN search_text ON search_text.rowid=c.id
+        WHERE ${filter} AND c.kind=? ${statutesOnly ? "AND s.type IN ('lei','lc','decreto','ec')" : ''} AND search_text MATCH ?
+        ORDER BY bm25(search_text, 1.0, 2.0) LIMIT ?`).all(...params, kind, match, kind === 'article' ? 80 : 28) :
+        article || (useRef && ref) ? db.prepare(`SELECT ${fields} ${source} WHERE ${filter} AND c.kind=? ORDER BY c.id LIMIT 90`).all(...params, kind) : [];
+      return {
+        legal: [...select('article'), ...(canMatch && !(useRef && ref) ? select('article', true) : []), ...select('bulletin')],
+        consultations: article || precedentRef ? [] : select('consultation')
+      };
+    };
+
+    let primary = runAreaSearch(area, true);
+    // Se a lei/decreto citado não estiver indexado localmente (ex: Decreto Estadual MG) ou a pergunta citar múltiplas leis, amplia a busca na área inteira!
+    if (ref && !article && primary.legal.length < 3) {
+      const broader = runAreaSearch(area, false);
+      const seenIds = new Set(primary.legal.map(x => `${x.sourceId}:${x.article}:${x.text.slice(0, 40)}`));
+      for (const item of broader.legal) {
+        const k = `${item.sourceId}:${item.article}:${item.text.slice(0, 40)}`;
+        if (!seenIds.has(k)) primary.legal.push(item);
+      }
+      if (!primary.consultations.length) primary.consultations = broader.consultations;
+    }
+    // Se a pasta 03_cadastro_contribuintes tiver poucos resultados locais, complementa com 02_icms_mg e 01_nacional_simples
+    if (area === '03_cadastro_contribuintes' && primary.legal.length < 3 && !article) {
+      for (const fallbackArea of ['02_icms_mg', '01_nacional_simples']) {
+        const extra = runAreaSearch(fallbackArea, false);
+        primary.legal.push(...extra.legal.slice(0, 15));
+        primary.consultations.push(...extra.consultations.slice(0, 6));
+      }
+    }
+
+    const stj = precedentRef ? db.prepare(`SELECT ${fields} ${source} WHERE s.area IN ('stj','stf') AND c.kind='precedent' AND s.number=? AND s.title LIKE ? LIMIT 10`)
+      .all(precedentRef[2], precedentRef[1].startsWith('sumula vinculante') ? 'Súmula vinculante%' : precedentRef[1].startsWith('sumula') ? 'Súmula%' : 'Tema%') :
+      match ? db.prepare(`SELECT ${fields} ${source} JOIN search_text ON search_text.rowid=c.id WHERE s.area IN ('stj','stf') AND c.kind='precedent' AND search_text MATCH ? ORDER BY bm25(search_text) LIMIT 40`).all(match) : [];
+
+    return { legal: primary.legal, stj, consultations: primary.consultations, ref, explicitPrecedent: Boolean(precedentRef) };
   }, { legal: [], stj: [], consultations: [], ref, explicitPrecedent: Boolean(precedentRef) });
 }

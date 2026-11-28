@@ -1,4 +1,6 @@
 node_modules/
 importar_ia/
 cerebro_runtime/
+backups/
+.env
 .DS_Store
