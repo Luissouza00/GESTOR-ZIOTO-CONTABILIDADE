@@ -1,6 +1,20 @@
+# Dependências e ambientes locais
 node_modules/
+.env
+.env.local
+.env.*.local
+
+# Arquivos de teste temporários, backups sensíveis e rascunhos
+scratch/
+backups/
 importar_ia/
 cerebro_runtime/
-backups/
-.env
+test_*.js
+teste-*.cjs
+
+# Sistema e editores
 .DS_Store
+Thumbs.db
+*.log
+.vscode/
+.idea/
