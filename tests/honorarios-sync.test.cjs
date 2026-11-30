@@ -350,3 +350,35 @@ test('falha de armazenamento local informa que a página deve permanecer aberta'
   assert.match(f.db.getCloudSyncLabel(), /mantenha a página aberta/);
   assert.equal(f.db.hasPendingCloudChanges(), true);
 });
+
+test('recibo antigo omite a observação automática e preserva a observação manual', () => {
+  const f = fixture();
+  f.db.data.honorarios[0].observacoes = 'Inclui saldo remanescente em aberto de R$ 1500.00 da competência 10/2026. Entregar ao responsável.';
+  f.reports.imprimirLoteRecibosPixMes('11/2026');
+  assert.doesNotMatch(f.prints[0].html, /Inclui saldo remanescente/);
+  assert.match(f.prints[0].html, /Entregar ao responsável/);
+});
+
+test('exclusão em lote confere o lote inteiro antes de alterar os lançamentos', () => {
+  const {db} = fixture();
+  db.data.honorarios.push(mensal('b','B'), mensal('preservado','B'));
+  db.data.honorario_pagamentos.push({id:'pag',honorario_id:'b',valor:10});
+  const ids = ['mensal-a','b'];
+  assert.throws(() => db.excluirHonorariosEmLote(ids,'11/2026'), /pagamento/);
+  assert.equal(db.data.honorarios.length,3);
+  db.data.honorario_pagamentos = [];
+  assert.equal(db.excluirHonorariosEmLote(ids,'11/2026'),2);
+  assert.equal(db.data.honorarios[0].id,'preservado');
+});
+
+test('empresa excluída da carteira mantém o histórico e suspensa não recebe mensal ou 13º selecionado', () => {
+  const {db} = fixture();
+  db.excluirCadastroEmpresa('A');
+  assert.equal(db.data.empresas.find(e => e.id === 'A').cadastro_excluido,true);
+  db.gerarHonorariosCompetencia('12/2026');
+  db.gerarHonorariosDecimoTerceiro({ano:2026, empresaIds:['A'],modoParcelas:'AMBAS'});
+  const itens=db.data.honorarios.filter(h => h.empresa_id === 'A');
+  assert.equal(itens.length,1);
+  assert.equal(itens[0].id,'mensal-a');
+  assert.equal(itens[0].parcela_decimo,undefined);
+});

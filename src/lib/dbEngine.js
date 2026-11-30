@@ -3120,6 +3120,7 @@
     }
 
     _garantirGuiaPorConclusaoTarefa(tarefa, tipoGuia, dia = 20, segundoMesSubsequente = false, dataVencimentoCustom = null) {
+      if (this.empresaSuspensa(tarefa.empresa_id)) return;
       if (!Array.isArray(this.data.guias_impostos)) this.data.guias_impostos = [];
       const existente = this.data.guias_impostos.find(
         g => g.empresa_id === tarefa.empresa_id && g.competencia === tarefa.competencia && g.tipo_guia === tipoGuia
@@ -4422,6 +4423,7 @@
 
       guiasMes.forEach(g => {
         const parc = (this.data.parcelamentos || []).find(p => p.id === g.parcelamento_id);
+        if (parc && this.empresaSuspensa(parc.empresa_id)) return;
         const ativo = Boolean(parc && (parc.status === 'ATIVO' || parc.status === 'EM_ATRASO'));
         const idxExist = this.data.guias_impostos.findIndex(gi => gi.parcelamento_guia_id === g.id);
 
@@ -4512,7 +4514,7 @@
 
     gerarGuiasParcelamentoCompetencia(competencia) {
       let criadas = 0;
-      const ativos = this.data.parcelamentos.filter(p => p.status === 'ATIVO' || p.status === 'EM_ATRASO');
+      const ativos = this.data.parcelamentos.filter(p => !this.empresaSuspensa(p.empresa_id) && (p.status === 'ATIVO' || p.status === 'EM_ATRASO'));
 
       ativos.forEach(parc => {
         const jaExiste = this.data.parcelamento_guias.some(
@@ -4808,6 +4810,7 @@
         : this.data.empresas;
 
       alvoEmpresas.forEach(emp => {
+        if (emp.status === 'SUSPENSA') return;
         tipos.forEach(t => {
           const nomeTipo = typeof t === 'string' ? t : t.nome;
           const jaExiste = this.data.cnds.some(c => c.empresa_id === emp.id && (c.tipo_cnd === nomeTipo || c.orgao === nomeTipo));
@@ -4849,6 +4852,7 @@
       const anoCorrente = hoje.getFullYear();
 
       empresas.forEach(emp => {
+        if (emp.status === 'SUSPENSA') return;
         const jaTem = dataStore.alvaras.some(a => a.empresa_id === emp.id && (a.tipo === 'FUNCIONAMENTO' || (a.nome && a.nome.toLowerCase().includes('funcionamento'))));
         if (!jaTem) {
           const vencimentoPadrao = `${anoCorrente}-12-31`;
@@ -5598,7 +5602,7 @@
       if (!competencia) return 0;
       const compAnt = this.obterCompetenciaAnterior(competencia);
       const avulsosAnt = (this.data.honorarios || []).filter(
-        h => h && h.competencia === compAnt && h.tipo_lancamento === 'AVULSO'
+        h => h && h.competencia === compAnt && h.tipo_lancamento === 'AVULSO' && !this.empresaSuspensa(h.empresa_id)
       );
       if (avulsosAnt.length === 0) return 0;
 
@@ -5750,9 +5754,7 @@
             valor_pago: 0.00,
             saldo_aberto: totalComAnterior,
             status: 'ABERTO',
-            observacoes: saldoAnt.valor > 0
-              ? `Inclui saldo remanescente em aberto de R$ ${saldoAnt.valor.toFixed(2)} da competência ${saldoAnt.competencia}.`
-              : ''
+            observacoes: ''
           };
           this.data.honorarios.push(novoHon);
           criados++;
@@ -5963,6 +5965,7 @@
 
       const empresasAlvo = (this.data.empresas || []).filter(e => {
         if (!e) return false;
+        if (this.empresaSuspensa(e.id)) return false;
         if (idsFiltro) return idsFiltro.has(e.id);
         return (e.status === 'ATIVA' || e.status === 'EM_ONBOARDING') && Number(e.valor_honorario_padrao || 0) > 0;
       });
@@ -6025,6 +6028,36 @@
       return { criadas1, criadas2, ignoradas, compParcela1, compParcela2 };
     }
 
+    empresaSuspensa(empresaId) {
+      return Boolean(empresaId && this.data.empresas.some(e => e.id === empresaId && e.status === 'SUSPENSA'));
+    }
+
+    excluirCadastroEmpresa(empresaId) {
+      if (!this.isAdmin()) throw new Error('Apenas o administrador pode excluir um cadastro.');
+      const empresa = this.data.empresas.find(e => e.id === empresaId);
+      if (!empresa || empresa.cadastro_excluido) throw new Error('Cadastro indisponível.');
+      empresa.cadastro_excluido = true;
+      empresa.status = 'SUSPENSA';
+      this.registrarLog('EXCLUSAO_CADASTRO', 'Empresas', 'Cadastro retirado da carteira: ' + empresa.razao_social);
+      this.saveLocalData();
+    }
+
+    excluirHonorariosEmLote(ids, competencia) {
+      if (!this.canAccessModule('honorarios')) throw new Error('Acesso financeiro necessário.');
+      const selecionados = new Set(ids);
+      const itens = this.data.honorarios.filter(h => selecionados.has(h.id) && h.competencia === competencia);
+      if (!itens.length || itens.length !== selecionados.size) throw new Error('Atualize a seleção antes de excluir.');
+      if (itens.some(h => Number(h.valor_pago) > 0 || h.status === 'PAGO') ||
+          this.data.honorario_pagamentos.some(p => selecionados.has(p.honorario_id))) {
+        throw new Error('Desmarque os honorários com pagamento registrado antes de excluir o lote.');
+      }
+      for (const h of itens) this._removerHonorarioSemPagamento(h.id);
+      this._honMutVersion = (this._honMutVersion || 0) + 1;
+      this.registrarLog('EXCLUSAO_HONORARIOS_LOTE', 'Honorários', itens.length + ' lançamento(s) excluído(s) da competência ' + competencia);
+      this.saveLocalData();
+      return itens.length;
+    }
+
     excluirHonorarioLancamento(honorarioId) {
       if (!this.canAccessModule('honorarios')) {
         throw new Error('Apenas Administradores ou Financeiro podem remover lançamentos de honorários.');
@@ -6034,16 +6067,20 @@
       if (Number(hon.valor_pago || 0) > 0) {
         throw new Error('Estorne os pagamentos registrados antes de excluir este lançamento de honorário.');
       }
+      this._removerHonorarioSemPagamento(honorarioId);
+      this._honMutVersion = (this._honMutVersion || 0) + 1;
+      this.saveLocalData();
+      this.registrarLog('EXCLUSAO_HONORARIO', 'Honorários', `Lançamento de honorário (${hon.descricao_cobranca || 'HONORÁRIO MENSAL'} - ${hon.competencia}) excluído.`);
+      return true;
+    }
+
+    _removerHonorarioSemPagamento(honorarioId) {
       const filhoDireto = this.data.honorarios.find(h => h.avulso_pai_id === honorarioId && h.avulso_transportado);
       if (filhoDireto) {
         this._removerAvulsosTransportadosSemBaixa(filhoDireto.id);
       }
       this.data.honorarios = this.data.honorarios.filter(h => h.id !== honorarioId);
       this._marcarExcluidoNuvem('honorarios', honorarioId);
-      this._honMutVersion = (this._honMutVersion || 0) + 1;
-      this.saveLocalData();
-      this.registrarLog('EXCLUSAO_HONORARIO', 'Honorários', `Lançamento de honorário (${hon.descricao_cobranca || 'HONORÁRIO MENSAL'} - ${hon.competencia}) excluído.`);
-      return true;
     }
 
     // =========================================================================

@@ -745,7 +745,7 @@ window.ZGestorApp = {
     const q = String(termo || '').toLowerCase().trim();
     const qNum = q.replace(/\D/g, '');
 
-    let lista = db.data.empresas || [];
+    let lista = db.data.empresas.filter(e => !e.cadastro_excluido);
     if (q) {
       lista = lista.filter(e => {
         const cod = String(e.codigo_interno || '').replace(/^#+/, '').toLowerCase();
@@ -1067,7 +1067,7 @@ window.ZGestorApp = {
     const toggleBtnEl = document.getElementById('sidebar-toggle-btn');
     const versionEl = document.getElementById('sidebar-system-version');
     const versionCollapsedEl = document.getElementById('sidebar-collapsed-version');
-    const versaoAtual = window.ZGESTOR_VERSION || 'v1.5.7';
+    const versaoAtual = window.ZGESTOR_VERSION || 'v1.5.8';
 
     if (versionEl) versionEl.textContent = versaoAtual;
     if (versionCollapsedEl) {
@@ -1516,7 +1516,7 @@ window.ZGestorApp = {
             <span>Tela: ${this.obterRotuloEscalaVisualizacao()}</span>
           </button>
           <span class="hidden lg:inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-100 text-slate-600 border border-slate-200 font-mono font-bold text-[10.5px]" title="Versão ativa do ZGestor">
-            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> ${window.ZGESTOR_VERSION || 'v1.5.7'}
+            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> ${window.ZGESTOR_VERSION || 'v1.5.8'}
           </span>
         </div>
 
@@ -2920,7 +2920,7 @@ window.ZGestorApp = {
     const tNumerico = t.replace(/\D/g, '');
     const fCliente = this.state.filtroTarefaCliente || 'TODOS';
 
-    let empresas = db.data.empresas;
+    let empresas = db.data.empresas.filter(e => !e.cadastro_excluido);
     if (t) {
       empresas = empresas.filter(e => {
         const cod = (e.codigo_interno || '').toLowerCase();
@@ -4426,7 +4426,7 @@ window.ZGestorApp = {
 
   abrirModalGerarGradeCNDs() {
     const db = window.zgestorDB;
-    const empresas = db.data.empresas || [];
+    const empresas = db.data.empresas.filter(e => !e.cadastro_excluido);
     const modal = document.getElementById('modal-root');
     if (!modal) return;
 
@@ -5436,7 +5436,7 @@ window.ZGestorApp = {
   handleLoteGuiasSelected(files) {
     if (!files || files.length === 0) return;
     const db = window.zgestorDB;
-    const empresas = db.data.empresas || [];
+    const empresas = db.data.empresas.filter(e => !e.cadastro_excluido);
     const compPadrao = this.state.competencia || (db.data && db.data.competencia_ativa) || '10/2026';
     const permitidos = ['.pdf', '.xml', '.xlsx', '.xls', '.csv', '.png', '.jpg', '.jpeg'];
 
@@ -7447,7 +7447,7 @@ window.ZGestorApp = {
       return;
     }
     const modal = document.getElementById('modal-root');
-    const empresas = db.data.empresas || [];
+    const empresas = db.data.empresas.filter(e => !e.cadastro_excluido);
 
     modal.innerHTML = `
       <div class="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
@@ -8037,7 +8037,7 @@ window.ZGestorApp = {
     if (!prof) return;
 
     const modal = document.getElementById('modal-root');
-    const empresas = db.data.empresas || [];
+    const empresas = db.data.empresas.filter(e => !e.cadastro_excluido);
     const isCliente = prof.cargo === 'CLIENTE';
     const perms = prof.permissoes || {};
 
@@ -10131,7 +10131,7 @@ Elabore um Plano de Ação Executivo com 3 prioridades operacionais imediatas e 
 
   openModalNovoAlvara(alvaraId = null, empresaPre = null) {
     const db = window.zgestorDB;
-    const empresas = db.data.empresas || [];
+    const empresas = db.data.empresas.filter(e => !e.cadastro_excluido);
     const alv = alvaraId ? (db.data.alvaras || []).find(a => a.id === alvaraId) : null;
     const empPadrao = empresaPre || (alv ? alv.empresa_id : (empresas[0]?.id || ''));
 
@@ -10632,6 +10632,31 @@ Elabore um Plano de Ação Executivo com 3 prioridades operacionais imediatas e 
   limparSelecaoHonorarios() {
     this.state.honorariosSelecionados = [];
     this.renderContentOnly();
+  },
+
+  excluirEmpresaDaCarteira(id) {
+    const db = window.zgestorDB;
+    const empresa = db.data.empresas.find(e => e.id === id);
+    if (!empresa || !window.confirm('Excluir ' + empresa.razao_social + ' da carteira e suspender as gerações automáticas? O histórico será preservado.')) return;
+    try {
+      db.excluirCadastroEmpresa(id);
+      this.renderAll();
+      this.showToast('Cadastro excluído da carteira.', 'success');
+    } catch (err) { this.showToast(err.message, 'error'); }
+  },
+
+  excluirHonorariosSelecionados() {
+    const db = window.zgestorDB;
+    const selecionados = new Set(this.state.honorariosSelecionados);
+    const ids = this._obterHonorariosVisiveisEmAberto().filter(h => selecionados.has(h.id)).map(h => h.id);
+    if (!ids.length) return this.showToast('Selecione os honorários visíveis que deseja excluir.', 'info');
+    if (!window.confirm('Excluir ' + ids.length + ' honorário(s) selecionado(s) e visível(is) de ' + this.state.competencia + '? Esta ação inclui as parcelas do 13º desses lançamentos.')) return;
+    try {
+      const total = db.excluirHonorariosEmLote(ids, this.state.competencia);
+      this.state.honorariosSelecionados = [];
+      this.renderAll();
+      this.showToast(total + ' honorário(s) excluído(s).', 'success');
+    } catch (err) { this.showToast(err.message, 'error'); }
   },
 
   imprimirHonorariosSelecionados() {

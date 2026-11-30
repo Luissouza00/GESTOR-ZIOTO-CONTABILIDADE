@@ -113,7 +113,7 @@ window.ZGestorViews = {
     allOptionLabel = 'Todas as Empresas'
   }) {
     const db = window.zgestorDB;
-    const empresas = db?.data?.empresas || [];
+    const empresas = (db?.data?.empresas || []).filter(e => !e.cadastro_excluido);
     const empSel = (selectedId && selectedId !== allOptionValue)
       ? empresas.find(e => e.id === selectedId)
       : null;
@@ -2248,7 +2248,7 @@ window.ZGestorViews = {
                   onchange="ZGestorApp.setFiltro('filtroTarefaCliente', this.value)"
                   class="rounded-xl border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-800">
                   <option value="TODOS" ${fCliente === 'TODOS' ? 'selected' : ''}>Todas as Empresas</option>
-                  ${db.data.empresas.map(e => `
+                  ${db.data.empresas.filter(e => !e.cadastro_excluido).map(e => `
                     <option value="${e.id}" ${fCliente === e.id ? 'selected' : ''}>${this.codLimpo(e.codigo_interno) ? this.codLimpo(e.codigo_interno) + ' — ' : ''}${this.escapeHtml(e.razao_social || e.nome_fantasia)}</option>
                   `).join('')}
                 </select>
@@ -3446,7 +3446,7 @@ window.ZGestorViews = {
     const isCliente = user && user.cargo === 'CLIENTE';
     const canSeeHon = db.canAccessModule('honorarios', user);
 
-    const empresas = db.data.empresas;
+    const empresas = db.data.empresas.filter(e => !e.cadastro_excluido);
     const empSelId = (isCliente && user.empresa_id)
       ? user.empresa_id
       : (appState.empresaCentralId && empresas.some(e => e.id === appState.empresaCentralId)
@@ -4040,7 +4040,7 @@ window.ZGestorViews = {
     const busca = (appState.filtroEmpresaBusca || '').toLowerCase().trim();
     const regime = appState.filtroEmpresaRegime || 'TODOS';
 
-    let empresas = [...db.data.empresas];
+    let empresas = db.data.empresas.filter(e => !e.cadastro_excluido);
     if (regime !== 'TODOS') {
       empresas = empresas.filter(e => e.regime_tributario === regime);
     }
@@ -4348,6 +4348,7 @@ window.ZGestorViews = {
                           <button onclick="ZGestorApp.verOnboardingEmpresa('${e.id}')" class="px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 text-[11px] font-semibold whitespace-nowrap min-w-[76px] text-center" title="Acompanhar Onboarding">
                             Onboarding
                           </button>
+                          ${isAdmin ? `<button onclick="ZGestorApp.excluirEmpresaDaCarteira('${e.id}')" class="px-2 py-1 text-rose-700" title="Excluir cadastro da carteira">Excluir</button>` : ''}
                           <button onclick="ZGestorApp.openModalEmpresa('${e.id}')" class="p-1 rounded-lg text-slate-500 hover:text-indigo-600 hover:bg-slate-100" title="Editar Empresa">
                             <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
                           </button>
@@ -4909,6 +4910,8 @@ window.ZGestorViews = {
                 </button>
                 <button
                   type="button"
+                  onclick="ZGestorApp.excluirHonorariosSelecionados()" class="px-3 py-1.5 rounded-xl bg-rose-700 text-white font-semibold">Excluir selecionados</button>
+                <button type="button"
                   onclick="ZGestorApp.limparSelecaoHonorarios()"
                   class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 font-semibold text-xs cursor-pointer">
                   Limpar Seleção
@@ -5677,7 +5680,7 @@ window.ZGestorViews = {
           <div class="zg-auth-footer mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-400">
             <span>ZGestor Enterprise PWA</span>
             <span class="zg-auth-version inline-flex items-center gap-1 font-mono font-semibold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
-              <span class="zg-auth-dot w-1.5 h-1.5 rounded-full bg-emerald-500" style="width:6px;height:6px;"></span> ${window.ZGESTOR_VERSION || 'v1.5.7'}
+              <span class="zg-auth-dot w-1.5 h-1.5 rounded-full bg-emerald-500" style="width:6px;height:6px;"></span> ${window.ZGESTOR_VERSION || 'v1.5.8'}
             </span>
           </div>
         </div>
@@ -6205,7 +6208,7 @@ window.ZGestorViews = {
     const fStatus = appState.filtroAlvaraStatus || 'TODOS';
     const busca = (appState.filtroAlvaraBusca || '').toLowerCase().trim();
 
-    const empresas = db.data.empresas || [];
+    const empresas = db.data.empresas.filter(e => !e.cadastro_excluido);
     let todosAlvaras = db.getAlvaras();
 
     // Filtros
@@ -6585,7 +6588,7 @@ window.ZGestorViews = {
     const comp = appState.competencia || '10/2026';
     const sub = db.obterMesSubsequente(comp);
 
-    const empresas = db.data.empresas || [];
+    const empresas = db.data.empresas.filter(e => !e.cadastro_excluido);
     const tarefasComp = (db.data.tarefas || []).filter(t => t.competencia === comp);
     const tarefasConcluidas = tarefasComp.filter(t => t.status === 'CONCLUIDA' || t.data_entrega);
     const tarefasPendentes = tarefasComp.filter(t => t.status !== 'CONCLUIDA' && !t.data_entrega);

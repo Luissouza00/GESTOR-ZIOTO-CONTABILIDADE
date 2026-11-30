@@ -173,6 +173,9 @@ window.ZGestorReports = {
       emp = window.zgestorDB.obterEmpresaSegura ? window.zgestorDB.obterEmpresaSegura(hon.empresa_id, hon) : window.zgestorDB.data.empresas.find(e => e.id === hon.empresa_id);
     }
     numeroRecibo = numeroRecibo || `${String(hon.competencia || '').replace('/', '')}-01`;
+    const observacoes = String(hon.observacoes || '').split(' | ').map(texto =>
+      texto.replace(/Inclui saldo remanescente em aberto de R\$\s*[\d.,]+ da competência \d{2}\/\d{4}\./gi, '').trim()
+    ).filter(Boolean).join(' | ');
     const saldoAnterior = Number(hon.saldo_anterior || 0);
     const compAnterior = hon.competencia_saldo_anterior || window.zgestorDB.obterCompetenciaAnterior(hon.competencia);
     const compExibicao = hon.competencia_referencia || hon.competencia;
@@ -321,7 +324,7 @@ window.ZGestorReports = {
               </tr>
             </tfoot>
           </table>
-          ${hon.observacoes ? `<div class="mt-1 text-[10px] text-slate-600"><strong>Observações:</strong> ${V.escapeHtml(hon.observacoes)}</div>` : ''}
+          ${observacoes ? `<div class="mt-1 text-[10px] text-slate-600"><strong>Observações:</strong> ${V.escapeHtml(observacoes)}</div>` : ''}
         </div>
 
         <div class="mt-2.5 px-3.5 py-2.5 rounded-lg bg-emerald-50 border border-emerald-600 flex items-center justify-between gap-3">
