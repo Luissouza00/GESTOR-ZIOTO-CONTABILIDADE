@@ -1296,7 +1296,7 @@
         if (!Array.isArray(novoBanco[k])) novoBanco[k] = [];
       });
       if (!novoBanco.escritorio) {
-        novoBanco.escritorio = JSON.parse(JSON.stringify(window.ZGESTOR_MODELS?.escritorioPadrao || {}));
+        novoBanco.escritorio = JSON.parse(JSON.stringify(this.data.escritorio || {}));
       }
       this.garantirAlvarasPadrao(novoBanco);
       this.data = novoBanco;
@@ -1945,47 +1945,14 @@
     // CONFIGURAÇÃO DO ESCRITÓRIO E CHAVE PIX PARA RECIBOS DE COBRANÇA
     // =========================================================================
     getEscritorioConfig() {
-      if (!this.data.escritorio) {
-        this.data.escritorio = JSON.parse(JSON.stringify(window.ZGESTOR_MODELS.escritorioPadrao));
-        this.saveLocalData();
-      } else {
-        const padrao = window.ZGESTOR_MODELS.escritorioPadrao;
-        if (!this.data.escritorio.marca_titulo) this.data.escritorio.marca_titulo = 'ZIOTO';
-        if (!this.data.escritorio.marca_subtitulo) this.data.escritorio.marca_subtitulo = 'CONTABILIDADE';
-        if (!this.data.escritorio.pix_principal && padrao.pix_principal) {
-          this.data.escritorio.pix_principal = JSON.parse(JSON.stringify(padrao.pix_principal));
-        }
-        if (!this.data.escritorio.pix_secundario && padrao.pix_secundario) {
-          this.data.escritorio.pix_secundario = JSON.parse(JSON.stringify(padrao.pix_secundario));
-        }
-        if (!this.data.escritorio.pix_autonomo && padrao.pix_autonomo) {
-          this.data.escritorio.pix_autonomo = JSON.parse(JSON.stringify(padrao.pix_autonomo));
-        }
-        if (!this.data.escritorio.api_integra_contador && padrao.api_integra_contador) {
-          this.data.escritorio.api_integra_contador = JSON.parse(JSON.stringify(padrao.api_integra_contador));
-        }
-        if (!this.data.escritorio.ia_config) {
-          this.data.escritorio.ia_config = {
-            provedor: 'gemini',
-            gemini_api_key: '',
-            openai_api_key: '',
-            api_key: '',
-            gemini_modelo: 'gemini-1.5-flash',
-            openai_modelo: 'gpt-4o-mini',
-            temperatura: 0.7,
-            ativo: false,
-            ultima_utilizacao: null
-          };
-        } else {
-          if (!this.data.escritorio.ia_config.provedor) this.data.escritorio.ia_config.provedor = 'gemini';
-          if (!this.data.escritorio.ia_config.gemini_modelo) this.data.escritorio.ia_config.gemini_modelo = 'gemini-1.5-flash';
-          if (!this.data.escritorio.ia_config.openai_modelo) this.data.escritorio.ia_config.openai_modelo = 'gpt-4o-mini';
-          if (this.data.escritorio.ia_config.api_key && !this.data.escritorio.ia_config.gemini_api_key) {
-            this.data.escritorio.ia_config.gemini_api_key = this.data.escritorio.ia_config.api_key;
-          }
-        }
-      }
-      return this.data.escritorio;
+      const esc = this.data.escritorio || {};
+      const legado = {
+        banco: esc.banco_pix || '', tipo_chave: esc.tipo_chave_pix || 'CNPJ',
+        chave_pix: esc.chave_pix || '', favorecido: esc.favorecido_pix || '', qrcode_img: esc.qrcode_img || ''
+      };
+      const ia = esc.ia_config || {};
+      return { ...esc, ia_config: { provedor: 'gemini', gemini_modelo: 'gemini-1.5-flash', openai_modelo: 'gpt-4o-mini', ativo: false, temperatura: 0.7, ...ia, gemini_api_key: ia.gemini_api_key || ia.api_key || '' }, pix_principal: { ...legado, ...esc.pix_principal },
+        pix_secundario: esc.pix_secundario || {}, pix_autonomo: esc.pix_autonomo || {} };
     }
 
     formatarEnderecoCompletoEscritorio(escInput = null) {
@@ -2064,10 +2031,10 @@
       this.data.escritorio = {
         ...atual,
         ...novosDados,
-        chave_pix: pPrincNovo.chave_pix || novosDados.chave_pix || atual.chave_pix || '',
+        chave_pix: pPrincNovo.chave_pix ?? novosDados.chave_pix ?? atual.chave_pix ?? '',
         tipo_chave_pix: pPrincNovo.tipo_chave || novosDados.tipo_chave_pix || atual.tipo_chave_pix || 'CNPJ',
-        favorecido_pix: pPrincNovo.favorecido || novosDados.favorecido_pix || atual.favorecido_pix || '',
-        banco_pix: pPrincNovo.banco || novosDados.banco_pix || atual.banco_pix || '',
+        favorecido_pix: pPrincNovo.favorecido ?? novosDados.favorecido_pix ?? atual.favorecido_pix ?? '',
+        banco_pix: pPrincNovo.banco ?? novosDados.banco_pix ?? atual.banco_pix ?? '',
         qrcode_img: pPrincNovo.qrcode_img !== undefined ? pPrincNovo.qrcode_img : (atual.qrcode_img || ''),
         pix_principal: pPrincNovo,
         pix_secundario: pSecNovo,
@@ -2183,6 +2150,7 @@
         if (saved && saved.url === this.supabaseConfig.url) {
           this._pendingCloudRows = new Map(saved.rows || []);
           this._pendingCloudConfigs = new Map(saved.configs || []);
+          this._officeEditBase = saved.officeEditBase;
           this._deletedCloudIds = new Map((saved.deleted || []).map(([col, ids]) => [col, new Set(ids)]));
         }
       } catch (_) {}
@@ -2219,7 +2187,10 @@
       }));
       for (const key of ['escritorio', 'modelos_tarefas']) {
         const json = JSON.stringify(this.data[key] || (key === 'escritorio' ? {} : []));
-        if (this._observedCloudConfigs.get(key) !== json) this._pendingCloudConfigs.set(key, json);
+        if (this._observedCloudConfigs.get(key) !== json) {
+          if (key === 'escritorio' && !this._pendingCloudConfigs.has(key)) this._officeEditBase = this._observedCloudConfigs.get(key);
+          this._pendingCloudConfigs.set(key, json);
+        }
       }
       this._observeLocalCloudData();
       this._persistPendingCloudChanges();
@@ -2232,6 +2203,7 @@
           url: this.supabaseConfig.url,
           rows: Array.from(this._pendingCloudRows),
           configs: Array.from(this._pendingCloudConfigs),
+          officeEditBase: this._officeEditBase,
           deleted: Array.from(this._deletedCloudIds, ([col, ids]) => [col, Array.from(ids)])
         }));
         this._pendingStorageFailed = false;
@@ -2329,6 +2301,49 @@
       return this._pushInFlight;
     }
 
+    _aplicarEdicaoEscritorio(base, editado, remoto) {
+      const resultado = { ...remoto };
+      for (const [campo, valor] of Object.entries(editado || {})) {
+        if (JSON.stringify(base?.[campo]) === JSON.stringify(valor) || (base?.[campo] === undefined && valor === '')) continue;
+        resultado[campo] = valor && typeof valor === 'object' && !Array.isArray(valor)
+          ? this._aplicarEdicaoEscritorio(base?.[campo], valor, remoto?.[campo])
+          : valor;
+      }
+      return resultado;
+    }
+
+    async _enviarEdicaoEscritorio(json) {
+      const tabela = () => this.supabase.from('zgestor_config');
+      const base = JSON.parse(this._officeEditBase || json);
+      const editado = JSON.parse(json);
+      for (let tentativa = 0; tentativa < 4; tentativa++) {
+        const leitura = await tabela().select('chave, dados, updated_at').eq('chave', 'escritorio');
+        if (leitura.error) throw new Error(leitura.error.message);
+        const atual = leitura.data.find(row => row.chave === 'escritorio');
+        if (atual && !this._officeEditBase && JSON.stringify(atual.dados) !== json) {
+          throw new Error('Edição pendente da versão anterior. Preserve o backup deste navegador antes de reconciliar o cadastro.');
+        }
+        const dados = atual ? this._aplicarEdicaoEscritorio(base, editado, atual.dados) : editado;
+        const updated_at = new Date(Math.max(Date.now(), (Date.parse(atual?.updated_at) || 0) + 1)).toISOString();
+        const grava = atual
+          ? await tabela().update({ dados, updated_at }).eq('chave', 'escritorio').eq('updated_at', atual.updated_at).select('chave')
+          : await tabela().insert({ chave: 'escritorio', dados, updated_at }).select('chave');
+        if (grava.error?.code === '23505') continue;
+        if (grava.error) throw new Error(grava.error.message);
+        if (!grava.data?.length) continue;
+        const pendente = this._aplicarEdicaoEscritorio(editado, this.data.escritorio, dados);
+        this.data.escritorio = pendente;
+        this._officeEditBase = JSON.stringify(dados);
+        this._observedCloudConfigs.set('escritorio', JSON.stringify(pendente));
+        if (JSON.stringify(pendente) === this._officeEditBase) {
+          this._pendingCloudConfigs.delete('escritorio');
+          this._officeEditBase = undefined;
+        } else this._pendingCloudConfigs.set('escritorio', JSON.stringify(pendente));
+        return;
+      }
+      throw new Error('Cadastro alterado durante o envio. A alteração aguarda nova tentativa.');
+    }
+
     async _pushPendingToSupabase(opts = {}) {
       try {
         this._captureLocalCloudChanges();
@@ -2372,6 +2387,10 @@
         const configs = full ? new Map(['escritorio', 'modelos_tarefas'].map(key => [key, JSON.stringify(this.data[key])]))
           : new Map(this._pendingCloudConfigs);
         for (const [key, json] of configs) {
+          if (key === 'escritorio' && !this._forcarSubstituicaoCompletaNuvem) {
+            if (this._pendingCloudConfigs.has(key)) await this._enviarEdicaoEscritorio(json);
+            continue;
+          }
           const { error } = await this.supabase.from('zgestor_config').upsert([
             { chave: key, dados: JSON.parse(json), updated_at: agora }
           ], { onConflict: 'chave' });

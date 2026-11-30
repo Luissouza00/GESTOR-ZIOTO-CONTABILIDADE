@@ -189,7 +189,7 @@ window.ZGestorReports = {
     const canal = hon.canal_pagamento || (emp && emp.canal_pagamento_padrao) || 'PIX_PRINCIPAL';
     let contaPix = esc.pix_principal || {
       nome: 'Conta PJ Principal',
-      banco: esc.banco_pix || 'Banco Inter / Itaú Empresas',
+      banco: esc.banco_pix || '',
       tipo_chave: esc.tipo_chave_pix || 'CNPJ',
       chave_pix: esc.chave_pix || esc.cnpj_escritorio,
       favorecido: esc.favorecido_pix || esc.nome_escritorio,
@@ -335,38 +335,7 @@ window.ZGestorReports = {
                 <img src="${qrImageSrc}" style="image-rendering:crisp-edges;image-rendering:pixelated;" class="w-20 h-20 object-contain" alt="QR Code PIX Oficial" />
                 <span class="text-[7px] font-extrabold text-emerald-900 tracking-tighter uppercase mt-0.5">PIX OFICIAL</span>
               ` : `
-                <svg class="w-16 h-16" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
-                  <rect width="100" height="100" fill="white"/>
-                  <!-- Top-left finder pattern -->
-                  <rect x="10" y="10" width="24" height="24" rx="2" fill="#065f46"/>
-                  <rect x="14" y="14" width="16" height="16" fill="white"/>
-                  <rect x="18" y="18" width="8" height="8" rx="1" fill="#065f46"/>
-                  <!-- Top-right finder pattern -->
-                  <rect x="66" y="10" width="24" height="24" rx="2" fill="#065f46"/>
-                  <rect x="70" y="14" width="16" height="16" fill="white"/>
-                  <rect x="74" y="18" width="8" height="8" rx="1" fill="#065f46"/>
-                  <!-- Bottom-left finder pattern -->
-                  <rect x="10" y="66" width="24" height="24" rx="2" fill="#065f46"/>
-                  <rect x="14" y="70" width="16" height="16" fill="white"/>
-                  <rect x="18" y="74" width="8" height="8" rx="1" fill="#065f46"/>
-                  <!-- Pix modules -->
-                  <rect x="40" y="12" width="6" height="6" fill="#047857"/>
-                  <rect x="52" y="12" width="6" height="6" fill="#047857"/>
-                  <rect x="44" y="22" width="10" height="6" fill="#047857"/>
-                  <rect x="12" y="42" width="8" height="6" fill="#047857"/>
-                  <rect x="26" y="44" width="6" height="8" fill="#047857"/>
-                  <rect x="40" y="38" width="20" height="20" rx="3" fill="#059669"/>
-                  <!-- Center Pix emblem -->
-                  <path d="M47 50L50 47L53 50L50 53Z" fill="white"/>
-                  <rect x="68" y="42" width="6" height="10" fill="#047857"/>
-                  <rect x="80" y="42" width="8" height="6" fill="#047857"/>
-                  <rect x="40" y="68" width="8" height="6" fill="#047857"/>
-                  <rect x="54" y="68" width="6" height="10" fill="#047857"/>
-                  <rect x="68" y="68" width="6" height="6" fill="#047857"/>
-                  <rect x="80" y="76" width="8" height="8" fill="#047857"/>
-                  <rect x="44" y="82" width="18" height="6" fill="#047857"/>
-                </svg>
-                <span class="text-[7.5px] font-extrabold text-emerald-900 tracking-tighter uppercase">PIX QR CODE</span>
+                <span class="text-xs text-center">QR Code não cadastrado</span>
               `}
             </div>
             <div class="space-y-0.5">
@@ -374,11 +343,11 @@ window.ZGestorReports = {
                 💠 PAGAMENTO EXCLUSIVO VIA CHAVE PIX (QR CODE OU CHAVE ${contaPix.tipo_chave || 'CNPJ'})
               </div>
               <div class="text-xs font-bold text-slate-900">
-                Chave PIX (${contaPix.tipo_chave || 'CNPJ'}): <span class="font-mono text-sm bg-white px-2 py-0.5 rounded border border-emerald-400 text-emerald-900 font-extrabold">${contaPix.chave_pix}</span>
+                Chave PIX (${contaPix.tipo_chave || 'CNPJ'}): <span class="font-mono text-sm bg-white px-2 py-0.5 rounded border border-emerald-400 text-emerald-900 font-extrabold">${V.escapeHtml(contaPix.chave_pix || 'Não cadastrada')}</span>
                 <span class="text-[10px] text-emerald-800 font-semibold ml-1">(${contaPix.nome || 'Conta Oficial'})</span>
               </div>
               <div class="text-[11px] text-slate-700">
-                <strong>Favorecido:</strong> ${contaPix.favorecido || esc.favorecido_pix} • <strong>Instituição:</strong> ${contaPix.banco || esc.banco_pix}
+                <strong>Favorecido:</strong> ${V.escapeHtml(contaPix.favorecido || '')} • <strong>Instituição:</strong> ${V.escapeHtml(contaPix.banco || '')}
               </div>
               <div class="text-[10px] text-slate-600">${esc.mensagem_recibo}</div>
             </div>

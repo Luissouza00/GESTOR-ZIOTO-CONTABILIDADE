@@ -144,7 +144,7 @@ window.ZGestorApp = {
       const modalAberto = Boolean(document.getElementById('modal-root')?.innerHTML?.trim());
       const tagAtiva = document.activeElement?.tagName;
       const digitando = tagAtiva === 'INPUT' || tagAtiva === 'TEXTAREA' || tagAtiva === 'SELECT';
-      if (modalAberto || digitando) return;
+      if (modalAberto || digitando || document.getElementById('form-cadastro-escritorio')?.dataset.editando) return;
       const atualizar = async () => {
         if (db.hasPendingCloudChanges()) {
           const envio = await db.pushToSupabase({ silent: true });
@@ -153,7 +153,7 @@ window.ZGestorApp = {
         return db.syncFromSupabase();
       };
       atualizar().then(res => {
-        if (res && res.ok && res.atualizado) {
+        if (res && res.ok && res.atualizado && !document.getElementById('form-cadastro-escritorio')?.dataset.editando) {
           db.sincronizarSaldosAnterioresHonorarios(this.state.competencia);
           db.sincronizarPendenciasParcelamento(this.state.competencia);
           this.renderAll();
@@ -165,7 +165,7 @@ window.ZGestorApp = {
         if (res && res.ok) {
           db.sincronizarSaldosAnterioresHonorarios(this.state.competencia);
           db.sincronizarPendenciasParcelamento(this.state.competencia);
-          if (res.atualizado) this.renderAll();
+          if (res.atualizado && !document.getElementById('form-cadastro-escritorio')?.dataset.editando) this.renderAll();
         }
       }).catch(() => {});
     }
@@ -1067,7 +1067,7 @@ window.ZGestorApp = {
     const toggleBtnEl = document.getElementById('sidebar-toggle-btn');
     const versionEl = document.getElementById('sidebar-system-version');
     const versionCollapsedEl = document.getElementById('sidebar-collapsed-version');
-    const versaoAtual = window.ZGESTOR_VERSION || 'v1.5.8';
+    const versaoAtual = window.ZGESTOR_VERSION || 'v1.5.9';
 
     if (versionEl) versionEl.textContent = versaoAtual;
     if (versionCollapsedEl) {
@@ -1516,7 +1516,7 @@ window.ZGestorApp = {
             <span>Tela: ${this.obterRotuloEscalaVisualizacao()}</span>
           </button>
           <span class="hidden lg:inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-100 text-slate-600 border border-slate-200 font-mono font-bold text-[10.5px]" title="Versão ativa do ZGestor">
-            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> ${window.ZGESTOR_VERSION || 'v1.5.8'}
+            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> ${window.ZGESTOR_VERSION || 'v1.5.9'}
           </span>
         </div>
 
@@ -6564,67 +6564,75 @@ window.ZGestorApp = {
     const db = window.zgestorDB;
     const atual = db.getEscritorioConfig();
 
+    const campoEditado = id => {
+      const campo = document.getElementById(id);
+      if (!campo) return undefined;
+      const inicial = campo.tagName === 'SELECT'
+        ? Array.from(campo.options).find(opcao => opcao.defaultSelected)?.value ?? campo.options[0]?.value
+        : campo.defaultValue;
+      return campo.value !== inicial ? campo.value : undefined;
+    };
     const dadosAtualizados = {
       ...atual,
-      marca_titulo: (document.getElementById('f-esc-marca-titulo')?.value || atual.marca_titulo || 'ZIOTO').trim(),
-      marca_subtitulo: (document.getElementById('f-esc-marca-subtitulo')?.value || atual.marca_subtitulo || 'CONTABILIDADE').trim(),
-      razao_social: (document.getElementById('f-esc-razao')?.value || atual.razao_social || atual.nome_escritorio).trim(),
-      nome_escritorio: (document.getElementById('f-esc-razao')?.value || atual.razao_social || atual.nome_escritorio).trim(),
-      nome_fantasia: (document.getElementById('f-esc-fantasia')?.value || atual.nome_fantasia || 'ZIOTO CONTABILIDADE').trim(),
-      cnpj_escritorio: (document.getElementById('f-esc-cnpj')?.value || atual.cnpj_escritorio).trim(),
-      crc_escritorio: (document.getElementById('f-esc-crc')?.value || atual.crc_escritorio).trim(),
-      cep: (document.getElementById('f-esc-cep')?.value || atual.cep || '').trim(),
-      logradouro: (document.getElementById('f-esc-logradouro')?.value || atual.logradouro || '').trim(),
+      marca_titulo: (campoEditado('f-esc-marca-titulo') ?? atual.marca_titulo ?? 'ZIOTO').trim(),
+      marca_subtitulo: (campoEditado('f-esc-marca-subtitulo') ?? atual.marca_subtitulo ?? 'CONTABILIDADE').trim(),
+      razao_social: (campoEditado('f-esc-razao') ?? atual.razao_social ?? atual.nome_escritorio ?? '').trim(),
+      nome_escritorio: (campoEditado('f-esc-razao') ?? atual.razao_social ?? atual.nome_escritorio ?? '').trim(),
+      nome_fantasia: (campoEditado('f-esc-fantasia') ?? atual.nome_fantasia ?? '').trim(),
+      cnpj_escritorio: (campoEditado('f-esc-cnpj') ?? atual.cnpj_escritorio ?? '').trim(),
+      crc_escritorio: (campoEditado('f-esc-crc') ?? atual.crc_escritorio ?? '').trim(),
+      cep: (campoEditado('f-esc-cep') ?? atual.cep ?? '').trim(),
+      logradouro: (campoEditado('f-esc-logradouro') ?? atual.logradouro ?? '').trim(),
       endereco_escritorio: [
-        (document.getElementById('f-esc-logradouro')?.value || atual.logradouro || atual.endereco_escritorio || '').trim(),
-        (document.getElementById('f-esc-numero')?.value || atual.numero || '').trim() ? `nº ${(document.getElementById('f-esc-numero')?.value || atual.numero || '').trim()}` : '',
-        (document.getElementById('f-esc-comp')?.value || atual.complemento || '').trim(),
-        (document.getElementById('f-esc-bairro')?.value || atual.bairro || '').trim()
+        (campoEditado('f-esc-logradouro') ?? atual.logradouro ?? atual.endereco_escritorio ?? '').trim(),
+        (campoEditado('f-esc-numero') ?? atual.numero ?? '').trim() ? `nº ${(campoEditado('f-esc-numero') ?? atual.numero ?? '').trim()}` : '',
+        (campoEditado('f-esc-comp') ?? atual.complemento ?? '').trim(),
+        (campoEditado('f-esc-bairro') ?? atual.bairro ?? '').trim()
       ].filter(Boolean).join(', '),
-      numero: (document.getElementById('f-esc-numero')?.value || atual.numero || '').trim(),
-      complemento: (document.getElementById('f-esc-comp')?.value || atual.complemento || '').trim(),
-      bairro: (document.getElementById('f-esc-bairro')?.value || atual.bairro || '').trim(),
-      municipio: (document.getElementById('f-esc-municipio')?.value || atual.municipio || '').trim(),
-      uf: (document.getElementById('f-esc-uf')?.value || atual.uf || 'SP').trim().toUpperCase(),
-      cidade_uf: `${document.getElementById('f-esc-municipio')?.value || atual.municipio || ''}/${document.getElementById('f-esc-uf')?.value || atual.uf || ''}`,
-      telefone_escritorio: (document.getElementById('f-esc-tel')?.value || atual.telefone_escritorio || '').trim(),
-      whatsapp_escritorio: (document.getElementById('f-esc-whatsapp')?.value || atual.whatsapp_escritorio || '').trim(),
-      email_escritorio: (document.getElementById('f-esc-email')?.value || atual.email_escritorio || '').trim(),
-      email_financeiro: (document.getElementById('f-esc-email-fin')?.value || atual.email_financeiro || '').trim(),
-      mensagem_recibo: (document.getElementById('f-esc-msg')?.value || atual.mensagem_recibo || '').trim(),
+      numero: (campoEditado('f-esc-numero') ?? atual.numero ?? '').trim(),
+      complemento: (campoEditado('f-esc-comp') ?? atual.complemento ?? '').trim(),
+      bairro: (campoEditado('f-esc-bairro') ?? atual.bairro ?? '').trim(),
+      municipio: (campoEditado('f-esc-municipio') ?? atual.municipio ?? '').trim(),
+      uf: (campoEditado('f-esc-uf') ?? atual.uf ?? '').trim().toUpperCase(),
+      cidade_uf: `${campoEditado('f-esc-municipio') ?? atual.municipio ?? ''}/${campoEditado('f-esc-uf') ?? atual.uf ?? ''}`,
+      telefone_escritorio: (campoEditado('f-esc-tel') ?? atual.telefone_escritorio ?? '').trim(),
+      whatsapp_escritorio: (campoEditado('f-esc-whatsapp') ?? atual.whatsapp_escritorio ?? '').trim(),
+      email_escritorio: (campoEditado('f-esc-email') ?? atual.email_escritorio ?? '').trim(),
+      email_financeiro: (campoEditado('f-esc-email-fin') ?? atual.email_financeiro ?? '').trim(),
+      mensagem_recibo: (campoEditado('f-esc-msg') ?? atual.mensagem_recibo ?? '').trim(),
       
       pix_principal: {
         ...(atual.pix_principal || {}),
-        nome: (document.getElementById('f-p1-nome')?.value || atual.pix_principal?.nome || 'Conta PJ Principal').trim(),
-        banco: (document.getElementById('f-p1-banco')?.value || atual.pix_principal?.banco || 'Itaú Unibanco').trim(),
-        tipo_chave: document.getElementById('f-p1-tipo')?.value || atual.pix_principal?.tipo_chave || 'CNPJ',
-        chave_pix: (document.getElementById('f-p1-chave')?.value || atual.pix_principal?.chave_pix || '').trim(),
-        favorecido: (document.getElementById('f-p1-fav')?.value || atual.pix_principal?.favorecido || '').trim(),
+        nome: (campoEditado('f-p1-nome') ?? atual.pix_principal?.nome ?? 'Conta PJ Principal').trim(),
+        banco: (campoEditado('f-p1-banco') ?? atual.pix_principal?.banco ?? '').trim(),
+        tipo_chave: campoEditado('f-p1-tipo') ?? atual.pix_principal?.tipo_chave ?? 'CNPJ',
+        chave_pix: (campoEditado('f-p1-chave') ?? atual.pix_principal?.chave_pix ?? '').trim(),
+        favorecido: (campoEditado('f-p1-fav') ?? atual.pix_principal?.favorecido ?? '').trim(),
         qrcode_img: atual.pix_principal?.qrcode_img || ''
       },
       pix_secundario: {
         ...(atual.pix_secundario || {}),
-        nome: (document.getElementById('f-p2-nome')?.value || atual.pix_secundario?.nome || 'Conta PJ Secundária').trim(),
-        banco: (document.getElementById('f-p2-banco')?.value || atual.pix_secundario?.banco || 'Banco Inter').trim(),
-        tipo_chave: document.getElementById('f-p2-tipo')?.value || atual.pix_secundario?.tipo_chave || 'CNPJ',
-        chave_pix: (document.getElementById('f-p2-chave')?.value || atual.pix_secundario?.chave_pix || '').trim(),
-        favorecido: (document.getElementById('f-p2-fav')?.value || atual.pix_secundario?.favorecido || '').trim(),
+        nome: (campoEditado('f-p2-nome') ?? atual.pix_secundario?.nome ?? 'Conta PJ Secundária').trim(),
+        banco: (campoEditado('f-p2-banco') ?? atual.pix_secundario?.banco ?? '').trim(),
+        tipo_chave: campoEditado('f-p2-tipo') ?? atual.pix_secundario?.tipo_chave ?? 'CNPJ',
+        chave_pix: (campoEditado('f-p2-chave') ?? atual.pix_secundario?.chave_pix ?? '').trim(),
+        favorecido: (campoEditado('f-p2-fav') ?? atual.pix_secundario?.favorecido ?? '').trim(),
         qrcode_img: atual.pix_secundario?.qrcode_img || ''
       },
       pix_autonomo: {
         ...(atual.pix_autonomo || {}),
-        nome: (document.getElementById('f-p3-nome')?.value || atual.pix_autonomo?.nome || 'Conta Autônomo / Sócio').trim(),
-        banco: (document.getElementById('f-p3-banco')?.value || atual.pix_autonomo?.banco || 'Nubank').trim(),
-        tipo_chave: document.getElementById('f-p3-tipo')?.value || atual.pix_autonomo?.tipo_chave || 'CPF',
-        chave_pix: (document.getElementById('f-p3-chave')?.value || atual.pix_autonomo?.chave_pix || '').trim(),
-        favorecido: (document.getElementById('f-p3-fav')?.value || atual.pix_autonomo?.favorecido || '').trim(),
+        nome: (campoEditado('f-p3-nome') ?? atual.pix_autonomo?.nome ?? 'Conta Autônomo / Sócio').trim(),
+        banco: (campoEditado('f-p3-banco') ?? atual.pix_autonomo?.banco ?? '').trim(),
+        tipo_chave: campoEditado('f-p3-tipo') ?? atual.pix_autonomo?.tipo_chave ?? 'CPF',
+        chave_pix: (campoEditado('f-p3-chave') ?? atual.pix_autonomo?.chave_pix ?? '').trim(),
+        favorecido: (campoEditado('f-p3-fav') ?? atual.pix_autonomo?.favorecido ?? '').trim(),
         qrcode_img: atual.pix_autonomo?.qrcode_img || ''
       },
       api_integra_contador: {
         ...(atual.api_integra_contador || {}),
-        ativo: document.getElementById('f-api-ativo')?.value === 'true',
-        client_id: (document.getElementById('f-api-client')?.value || atual.api_integra_contador?.client_id || '').trim(),
-        endpoint: (document.getElementById('f-api-endpoint')?.value || atual.api_integra_contador?.endpoint || '').trim()
+        ativo: (campoEditado('f-api-ativo') ?? String(atual.api_integra_contador?.ativo || false)) === 'true',
+        client_id: (campoEditado('f-api-client') ?? atual.api_integra_contador?.client_id ?? '').trim(),
+        endpoint: (campoEditado('f-api-endpoint') ?? atual.api_integra_contador?.endpoint ?? '').trim()
       }
     };
 
@@ -6633,7 +6641,7 @@ window.ZGestorApp = {
     dadosAtualizados.favorecido_pix = dadosAtualizados.pix_principal.favorecido;
 
     db.salvarEscritorioConfig(dadosAtualizados);
-    this.showToast('Dados do escritório, canais bancários e chaves PIX salvos com sucesso!', 'success');
+    this.showToast('Cadastro atualizado. Confira o status da gravação na nuvem.', 'success');
     this.renderAll();
   },
 
@@ -6666,7 +6674,7 @@ window.ZGestorApp = {
         }
         db.salvarEscritorioConfig(payload);
 
-        this.showToast('QR Code PIX anexado e salvo com sucesso! Os recibos já sairão com esta imagem.', 'success');
+        this.showToast('QR Code anexado. Confira o status da gravação na nuvem.', 'success');
 
         if (dentroDoModal && document.getElementById('form-modal-config-pix')) {
           this.openModalConfigPix(tipoConta);

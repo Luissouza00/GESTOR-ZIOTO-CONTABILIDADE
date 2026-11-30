@@ -52,14 +52,16 @@ function cloud(data) {
     list.forEach(item => { if (item.id) rows.set(`${col}:${item.id}`, { colecao: col, id: String(item.id), dados: copy(item) }); });
   }
   const configs = new Map([['escritorio', copy(data.escritorio)], ['modelos_tarefas', copy(data.modelos_tarefas)]]);
+  let officeVersion = '2026-01-01T00:00:00.000Z';
   const service = { rows, configs, writes: [], failRead: false, failWrite: false, failDelete: false, beforeWrite: null, afterRead: null,
     from(table) {
-      let action = 'select', payload, col, ids, range;
+      let action = 'select', payload, col, ids, range, chave, version;
       const query = {
         insert() { return Promise.resolve({ error: null }); },
+        update(value) { action = 'update'; payload = copy(value); return query; },
         select() { return query; }, neq() { return query; }, order() { return query; },
         range(a, b) { range = [a, b]; return query; },
-        eq(field, value) { if (field === 'colecao') col = value; return query; },
+        eq(field, value) { if (field === 'colecao') col = value; if (field === 'chave') chave = value; if (field === 'updated_at') version = value; return query; },
         in(field, value) { ids = value; return query; },
         upsert(value) { action = 'upsert'; payload = copy(value); return query; },
         delete() { action = 'delete'; return query; },
@@ -68,7 +70,7 @@ function cloud(data) {
             if (action === 'select') {
               if (service.failRead) return { error: { message: 'Sem rede' } };
               let data = table === 'zgestor_registros' ? Array.from(rows.values()).filter(row => !col || row.colecao === col)
-                : Array.from(configs, ([chave, dados]) => ({ chave, dados }));
+                : Array.from(configs, ([chave, dados]) => ({ chave, dados, updated_at:officeVersion })).filter(r => !chave || chave === r.chave);
               if (range) data = data.slice(range[0], range[1] + 1);
               const result = copy(data);
               if (service.afterRead && table === 'zgestor_registros') await service.afterRead();
@@ -81,6 +83,13 @@ function cloud(data) {
             }
             if (service.beforeWrite) await service.beforeWrite();
             if (service.failWrite) return { error: { message: 'Sem rede' } };
+            if (action === 'update') {
+              if (officeVersion !== version) return {data:[], error:null};
+              officeVersion = payload.updated_at;
+              configs.set(chave,payload.dados);
+              service.writes.push({table,payload:[{chave,...payload}]});
+              return {data:[{chave}],error:null};
+            }
             service.writes.push({ table, payload });
             payload.forEach(row => table === 'zgestor_registros' ? rows.set(`${row.colecao}:${row.id}`, row) : configs.set(row.chave, row.dados));
             return { error: null };
@@ -381,4 +390,22 @@ test('empresa excluída da carteira mantém o histórico e suspensa não recebe 
   assert.equal(itens.length,1);
   assert.equal(itens[0].id,'mensal-a');
   assert.equal(itens[0].parcela_decimo,undefined);
+});
+
+test('dois navegadores preservam o QR e o banco ao salvar campos diferentes', async () => {
+  const a=fixture(), b=fixture(), server=cloud(a.db.data);
+  connect(a,server); connect(b,server);
+  await a.db.syncFromSupabase(); await b.db.syncFromSupabase();
+  a.db.salvarEscritorioConfig({pix_principal:{banco:'Banco A',qrcode_img:'data:image/png;base64,AAAA'}});
+  b.db.salvarEscritorioConfig({telefone_escritorio:'3333'});
+  const envios=await Promise.all([a.db.pushToSupabase(),b.db.pushToSupabase()]);
+  assert.ok(envios.every(r=>r.ok));
+  await b.db.syncFromSupabase();
+  const e=b.db.getEscritorioConfig();
+  assert.equal(e.telefone_escritorio,'3333');
+  assert.equal(e.pix_principal.banco,'Banco A');
+  assert.equal(e.pix_principal.qrcode_img,'data:image/png;base64,AAAA');
+  b.db.salvarEscritorioConfig({pix_principal:{qrcode_img:''}});
+  assert.ok((await b.db.pushToSupabase()).ok);
+  assert.equal(server.configs.get('escritorio').pix_principal.qrcode_img,'');
 });

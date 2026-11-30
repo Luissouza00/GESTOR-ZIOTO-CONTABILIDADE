@@ -5680,7 +5680,7 @@ window.ZGestorViews = {
           <div class="zg-auth-footer mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-400">
             <span>ZGestor Enterprise PWA</span>
             <span class="zg-auth-version inline-flex items-center gap-1 font-mono font-semibold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
-              <span class="zg-auth-dot w-1.5 h-1.5 rounded-full bg-emerald-500" style="width:6px;height:6px;"></span> ${window.ZGESTOR_VERSION || 'v1.5.8'}
+              <span class="zg-auth-dot w-1.5 h-1.5 rounded-full bg-emerald-500" style="width:6px;height:6px;"></span> ${window.ZGESTOR_VERSION || 'v1.5.9'}
             </span>
           </div>
         </div>
@@ -5697,32 +5697,9 @@ window.ZGestorViews = {
     const user = db.getCurrentUser();
     const isAdmin = Boolean(user && (user.cargo === 'ADMIN' || db.isAdmin(user)));
 
-    const pPrinc = esc.pix_principal || {
-      nome: 'Conta PJ Principal (CNPJ Principal)',
-      banco: esc.banco_pix || 'Banco Inter (077) / Itaú Empresas',
-      tipo_chave: esc.tipo_chave_pix || 'CNPJ',
-      chave_pix: esc.chave_pix || esc.cnpj_escritorio,
-      favorecido: esc.favorecido_pix || esc.nome_escritorio,
-      qrcode_img: esc.qrcode_img || ''
-    };
-
-    const pSec = esc.pix_secundario || {
-      nome: 'Conta PJ Secundária (CNPJ Secundário / Filial)',
-      banco: 'Sicoob / Nubank PJ',
-      tipo_chave: 'CNPJ',
-      chave_pix: '98.765.432/0001-10',
-      favorecido: 'ZIOTO CONTABILIDADE FILIAL LTDA',
-      qrcode_img: ''
-    };
-
-    const pAut = esc.pix_autonomo || {
-      nome: 'Conta Autônomo / Sócio (Pessoa Física)',
-      banco: 'Santander / Inter PF',
-      tipo_chave: 'CPF',
-      chave_pix: '123.456.789-00',
-      favorecido: 'Luis Filipe Ferreira (Contador Sócio)',
-      qrcode_img: ''
-    };
+    const pPrinc = esc.pix_principal;
+    const pSec = esc.pix_secundario;
+    const pAut = esc.pix_autonomo;
 
     const apiConfig = esc.api_integra_contador || {
       ativo: true,
@@ -5756,7 +5733,7 @@ window.ZGestorViews = {
           </div>
         </div>
 
-        <form id="form-cadastro-escritorio" onsubmit="ZGestorApp.salvarDadosEscritorio(event)" class="space-y-5">
+        <form id="form-cadastro-escritorio" oninput="this.dataset.editando='sim'" onsubmit="ZGestorApp.salvarDadosEscritorio(event)" class="space-y-5">
           <!-- CARD 0: LOGOTIPO OFICIAL DO ESCRITÓRIO -->
           <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
             <div class="flex items-center justify-between pb-3 border-b border-slate-100">
@@ -5833,81 +5810,81 @@ window.ZGestorViews = {
             <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
               <div class="sm:col-span-2">
                 <label class="block font-bold text-slate-700 mb-1">Razão Social Oficial *</label>
-                <input id="f-esc-razao" type="text" required value="${esc.razao_social || esc.nome_escritorio}" class="w-full rounded-xl border border-slate-300 px-3 py-2 font-bold text-slate-900" />
+                <input id="f-esc-razao" type="text" required value="${this.escapeHtml(esc.razao_social || esc.nome_escritorio || '')}" class="w-full rounded-xl border border-slate-300 px-3 py-2 font-bold text-slate-900" />
               </div>
               <div>
                 <label class="block font-bold text-slate-700 mb-1">Nome Fantasia *</label>
-                <input id="f-esc-fantasia" type="text" required value="${esc.nome_fantasia || 'ZIOTO CONTABILIDADE'}" class="w-full rounded-xl border border-slate-300 px-3 py-2" />
+                <input id="f-esc-fantasia" type="text" required value="${this.escapeHtml(esc.nome_fantasia || '')}" class="w-full rounded-xl border border-slate-300 px-3 py-2" />
               </div>
             </div>
 
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
               <div>
                 <label class="block font-bold text-slate-700 mb-1">CNPJ Principal *</label>
-                <input id="f-esc-cnpj" type="text" required value="${esc.cnpj_escritorio}" class="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono font-bold" />
+                <input id="f-esc-cnpj" type="text" required value="${this.escapeHtml(esc.cnpj_escritorio || '')}" class="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono font-bold" />
               </div>
               <div>
                 <label class="block font-bold text-slate-700 mb-1">Registro no CRC *</label>
-                <input id="f-esc-crc" type="text" value="${esc.crc_escritorio}" placeholder="Ex: CRC/SP 2SP098765/O-0" class="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono" />
+                <input id="f-esc-crc" type="text" value="${this.escapeHtml(esc.crc_escritorio || '')}" placeholder="Ex: CRC/SP 2SP098765/O-0" class="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono" />
               </div>
               <div>
                 <label class="block font-bold text-slate-700 mb-1">CEP</label>
-                <input id="f-esc-cep" type="text" value="${esc.cep || '01310-100'}" placeholder="00000-000" class="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono" />
+                <input id="f-esc-cep" type="text" value="${this.escapeHtml(esc.cep || '')}" placeholder="00000-000" class="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono" />
               </div>
             </div>
 
             <div class="grid grid-cols-1 sm:grid-cols-4 gap-3 text-xs">
               <div class="sm:col-span-2">
                 <label class="block font-bold text-slate-700 mb-1">Logradouro / Endereço</label>
-                <input id="f-esc-logradouro" type="text" value="${esc.logradouro || esc.endereco_escritorio || 'Av. Paulista'}" placeholder="Ex: Av. Paulista" class="w-full rounded-xl border border-slate-300 px-3 py-2" />
+                <input id="f-esc-logradouro" type="text" value="${this.escapeHtml(esc.logradouro || esc.endereco_escritorio || '')}" placeholder="Ex: Av. Paulista" class="w-full rounded-xl border border-slate-300 px-3 py-2" />
               </div>
               <div>
                 <label class="block font-bold text-slate-700 mb-1">Número</label>
-                <input id="f-esc-numero" type="text" value="${esc.numero || '1000'}" placeholder="Ex: 1000" class="w-full rounded-xl border border-slate-300 px-3 py-2" />
+                <input id="f-esc-numero" type="text" value="${this.escapeHtml(esc.numero || '')}" placeholder="Ex: 1000" class="w-full rounded-xl border border-slate-300 px-3 py-2" />
               </div>
               <div>
                 <label class="block font-bold text-slate-700 mb-1">Complemento / Sala</label>
-                <input id="f-esc-comp" type="text" value="${esc.complemento || 'Sala 804'}" placeholder="Ex: Sala 804" class="w-full rounded-xl border border-slate-300 px-3 py-2" />
+                <input id="f-esc-comp" type="text" value="${this.escapeHtml(esc.complemento || '')}" placeholder="Ex: Sala 804" class="w-full rounded-xl border border-slate-300 px-3 py-2" />
               </div>
             </div>
 
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
               <div>
                 <label class="block font-bold text-slate-700 mb-1">Bairro</label>
-                <input id="f-esc-bairro" type="text" value="${esc.bairro || 'Bela Vista'}" class="w-full rounded-xl border border-slate-300 px-3 py-2" />
+                <input id="f-esc-bairro" type="text" value="${this.escapeHtml(esc.bairro || '')}" class="w-full rounded-xl border border-slate-300 px-3 py-2" />
               </div>
               <div>
                 <label class="block font-bold text-slate-700 mb-1">Município / Cidade *</label>
-                <input id="f-esc-municipio" type="text" required value="${esc.municipio || 'São Paulo'}" class="w-full rounded-xl border border-slate-300 px-3 py-2" />
+                <input id="f-esc-municipio" type="text" required value="${this.escapeHtml(esc.municipio || '')}" class="w-full rounded-xl border border-slate-300 px-3 py-2" />
               </div>
               <div>
                 <label class="block font-bold text-slate-700 mb-1">UF (Estado) *</label>
-                <input id="f-esc-uf" type="text" required value="${esc.uf || 'SP'}" maxlength="2" class="w-full rounded-xl border border-slate-300 px-3 py-2 uppercase font-bold" />
+                <input id="f-esc-uf" type="text" required value="${this.escapeHtml(esc.uf || '')}" maxlength="2" class="w-full rounded-xl border border-slate-300 px-3 py-2 uppercase font-bold" />
               </div>
             </div>
 
             <div class="grid grid-cols-1 sm:grid-cols-4 gap-3 text-xs">
               <div>
                 <label class="block font-bold text-slate-700 mb-1">Telefone Fixo</label>
-                <input id="f-esc-tel" type="text" value="${esc.telefone_escritorio || '(11) 3344-5566'}" class="w-full rounded-xl border border-slate-300 px-3 py-2" />
+                <input id="f-esc-tel" type="text" value="${this.escapeHtml(esc.telefone_escritorio || '')}" class="w-full rounded-xl border border-slate-300 px-3 py-2" />
               </div>
               <div>
                 <label class="block font-bold text-slate-700 mb-1">WhatsApp Oficial</label>
-                <input id="f-esc-whatsapp" type="text" value="${esc.whatsapp_escritorio || '(11) 99888-7766'}" class="w-full rounded-xl border border-slate-300 px-3 py-2 font-bold text-emerald-800" />
+                <input id="f-esc-whatsapp" type="text" value="${this.escapeHtml(esc.whatsapp_escritorio || '')}" class="w-full rounded-xl border border-slate-300 px-3 py-2 font-bold text-emerald-800" />
               </div>
               <div>
                 <label class="block font-bold text-slate-700 mb-1">E-mail de Contato Geral</label>
-                <input id="f-esc-email" type="email" value="${esc.email_escritorio}" class="w-full rounded-xl border border-slate-300 px-3 py-2" />
+                <input id="f-esc-email" type="email" value="${this.escapeHtml(esc.email_escritorio || '')}" class="w-full rounded-xl border border-slate-300 px-3 py-2" />
               </div>
               <div>
                 <label class="block font-bold text-slate-700 mb-1">E-mail do Financeiro</label>
-                <input id="f-esc-email-fin" type="email" value="${esc.email_financeiro || 'financeiro@ziotocontabilidade.com.br'}" class="w-full rounded-xl border border-slate-300 px-3 py-2" />
+                <input id="f-esc-email-fin" type="email" value="${this.escapeHtml(esc.email_financeiro || '')}" class="w-full rounded-xl border border-slate-300 px-3 py-2" />
               </div>
             </div>
 
             <div>
               <label class="block font-bold text-slate-700 mb-1">Instrução / Mensagem Padrão no Recibo de Honorários</label>
-              <textarea id="f-esc-msg" rows="2" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs">${esc.mensagem_recibo}</textarea>
+              <textarea id="f-esc-msg" rows="2" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs">${this.escapeHtml(esc.mensagem_recibo || '')}</textarea>
             </div>
           </div>
 
@@ -5942,11 +5919,11 @@ window.ZGestorViews = {
                   </div>
                   <div>
                     <label class="block font-bold text-slate-800 mb-0.5">Identificação da Conta</label>
-                    <input id="f-p1-nome" type="text" value="${pPrinc.nome}" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 bg-white font-semibold" />
+                    <input id="f-p1-nome" type="text" value="${this.escapeHtml(pPrinc.nome || '')}" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 bg-white font-semibold" />
                   </div>
                   <div>
                     <label class="block font-bold text-slate-800 mb-0.5">Banco / Instituição</label>
-                    <input id="f-p1-banco" type="text" value="${pPrinc.banco}" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 bg-white" />
+                    <input id="f-p1-banco" type="text" value="${this.escapeHtml(pPrinc.banco || '')}" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 bg-white" />
                   </div>
                   <div class="grid grid-cols-3 gap-2">
                     <div>
@@ -5960,12 +5937,12 @@ window.ZGestorViews = {
                     </div>
                     <div class="col-span-2">
                       <label class="block font-bold text-slate-800 mb-0.5">Chave PIX Principal *</label>
-                      <input id="f-p1-chave" type="text" required value="${pPrinc.chave_pix}" class="w-full rounded-lg border border-emerald-400 px-2.5 py-1.5 bg-white font-mono font-bold text-emerald-950" />
+                      <input id="f-p1-chave" type="text" required value="${this.escapeHtml(pPrinc.chave_pix || '')}" class="w-full rounded-lg border border-emerald-400 px-2.5 py-1.5 bg-white font-mono font-bold text-emerald-950" />
                     </div>
                   </div>
                   <div>
                     <label class="block font-bold text-slate-800 mb-0.5">Favorecido / Titular</label>
-                    <input id="f-p1-fav" type="text" value="${pPrinc.favorecido}" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 bg-white" />
+                    <input id="f-p1-fav" type="text" value="${this.escapeHtml(pPrinc.favorecido || '')}" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 bg-white" />
                   </div>
                 </div>
 
@@ -6009,11 +5986,11 @@ window.ZGestorViews = {
                   </div>
                   <div>
                     <label class="block font-bold text-slate-800 mb-0.5">Identificação da Conta</label>
-                    <input id="f-p2-nome" type="text" value="${pSec.nome}" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 bg-white font-semibold" />
+                    <input id="f-p2-nome" type="text" value="${this.escapeHtml(pSec.nome || '')}" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 bg-white font-semibold" />
                   </div>
                   <div>
                     <label class="block font-bold text-slate-800 mb-0.5">Banco / Instituição</label>
-                    <input id="f-p2-banco" type="text" value="${pSec.banco}" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 bg-white" />
+                    <input id="f-p2-banco" type="text" value="${this.escapeHtml(pSec.banco || '')}" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 bg-white" />
                   </div>
                   <div class="grid grid-cols-3 gap-2">
                     <div>
@@ -6027,12 +6004,12 @@ window.ZGestorViews = {
                     </div>
                     <div class="col-span-2">
                       <label class="block font-bold text-slate-800 mb-0.5">Chave PIX Secundária</label>
-                      <input id="f-p2-chave" type="text" value="${pSec.chave_pix}" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 bg-white font-mono font-bold text-slate-900" />
+                      <input id="f-p2-chave" type="text" value="${this.escapeHtml(pSec.chave_pix || '')}" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 bg-white font-mono font-bold text-slate-900" />
                     </div>
                   </div>
                   <div>
                     <label class="block font-bold text-slate-800 mb-0.5">Favorecido / Titular</label>
-                    <input id="f-p2-fav" type="text" value="${pSec.favorecido}" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 bg-white" />
+                    <input id="f-p2-fav" type="text" value="${this.escapeHtml(pSec.favorecido || '')}" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 bg-white" />
                   </div>
                 </div>
 
@@ -6076,11 +6053,11 @@ window.ZGestorViews = {
                   </div>
                   <div>
                     <label class="block font-bold text-slate-800 mb-0.5">Identificação da Conta</label>
-                    <input id="f-p3-nome" type="text" value="${pAut.nome}" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 bg-white font-semibold" />
+                    <input id="f-p3-nome" type="text" value="${this.escapeHtml(pAut.nome || '')}" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 bg-white font-semibold" />
                   </div>
                   <div>
                     <label class="block font-bold text-slate-800 mb-0.5">Banco / Instituição</label>
-                    <input id="f-p3-banco" type="text" value="${pAut.banco}" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 bg-white" />
+                    <input id="f-p3-banco" type="text" value="${this.escapeHtml(pAut.banco || '')}" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 bg-white" />
                   </div>
                   <div class="grid grid-cols-3 gap-2">
                     <div>
@@ -6094,12 +6071,12 @@ window.ZGestorViews = {
                     </div>
                     <div class="col-span-2">
                       <label class="block font-bold text-slate-800 mb-0.5">Chave PIX (CPF)</label>
-                      <input id="f-p3-chave" type="text" value="${pAut.chave_pix}" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 bg-white font-mono font-bold text-slate-900" />
+                      <input id="f-p3-chave" type="text" value="${this.escapeHtml(pAut.chave_pix || '')}" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 bg-white font-mono font-bold text-slate-900" />
                     </div>
                   </div>
                   <div>
                     <label class="block font-bold text-slate-800 mb-0.5">Favorecido / Sócio</label>
-                    <input id="f-p3-fav" type="text" value="${pAut.favorecido}" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 bg-white" />
+                    <input id="f-p3-fav" type="text" value="${this.escapeHtml(pAut.favorecido || '')}" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 bg-white" />
                   </div>
                 </div>
 
