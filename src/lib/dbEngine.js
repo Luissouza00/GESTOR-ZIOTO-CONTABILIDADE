@@ -11,9 +11,20 @@
 // =============================================================================
 
 (function () {
-  const STORAGE_KEY = 'zgestor_db_v6';
-  const SUPABASE_CFG_KEY = 'zgestor_supabase_config_v1';
-  const SESSION_USER_KEY = 'zgestor_current_user_id_v1';
+  const _hostAtual = (typeof window !== 'undefined' && window.location && window.location.hostname)
+    ? String(window.location.hostname).toLowerCase()
+    : '';
+  const IS_LOCAL_DEV_HOST = Boolean(
+    _hostAtual === 'localhost' ||
+    _hostAtual === '127.0.0.1' ||
+    _hostAtual === '::1' ||
+    (typeof window !== 'undefined' && window.location && window.location.protocol === 'file:')
+  );
+  const STORAGE_KEY = IS_LOCAL_DEV_HOST ? 'zgestor_db_homologacao_local_v1' : 'zgestor_db_v6';
+  const SUPABASE_CFG_KEY = IS_LOCAL_DEV_HOST ? 'zgestor_supabase_cfg_homologacao_local_v1' : 'zgestor_supabase_config_v1';
+  const SESSION_USER_KEY = IS_LOCAL_DEV_HOST ? 'zgestor_session_homologacao_local_v1' : 'zgestor_current_user_id_v1';
+  const CLOUD_PENDING_KEY = STORAGE_KEY + '_cloud_pending_v1';
+  const IDB_COFRE_NAME = IS_LOCAL_DEV_HOST ? 'zgestor_cofre_homologacao_local_v1' : 'zgestor_cofre_documentos_v1';
 
   // =========================================================================
   // CRIPTOGRAFIA E FUNÇÕES CRÍTICAS DE SEGURANÇA (SHA-256 + SALTING)
@@ -149,11 +160,13 @@
 
   class ZGestorDB {
     constructor() {
+      this.modoHomologacaoLocal = IS_LOCAL_DEV_HOST;
       this.supabase = null;
       this.supabaseConnected = false;
       this._initialCloudSyncDone = false;
       this.supabaseConfig = this.loadSupabaseConfig();
       this.data = this.loadLocalData();
+      this._initPendingCloudChanges();
       this.initSupabaseClient();
       if (!this.supabaseConnected) {
         this._initialCloudSyncDone = true;
@@ -1109,8 +1122,10 @@
       this._migrarCredenciais(this.data);
       // Desacopla automaticamente anexos PDF/imagens pesados para o Cofre Digital (IndexedDB + Supabase Cloud)
       this._desacoplarAnexosPesadosParaCofre(this.data, false);
+      if (!this._suppressCloudSync) this._captureLocalCloudChanges();
       try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(this.data));
+        this._localStorageFailed = false;
       } catch (err) {
         // Auto-recuperação caso o localStorage ainda esteja cheio com logs ou anexos residuais
         try {
@@ -1119,16 +1134,19 @@
             this.data.audit_logs = this.data.audit_logs.slice(0, 80);
           }
           localStorage.setItem(STORAGE_KEY, JSON.stringify(this.data));
+          this._localStorageFailed = false;
         } catch (err2) {
-          console.error('Erro ao salvar cache local (dados continuam sincronizados na nuvem/memória):', err2);
+          this._localStorageFailed = true;
+          console.error('Não foi possível salvar os dados neste navegador:', err2);
           const agoraMs = Date.now();
           if ((!this._ultimoToastQuotaMs || agoraMs - this._ultimoToastQuotaMs > 15000) && typeof window !== 'undefined' && window.ZGestorApp?.showToast) {
             this._ultimoToastQuotaMs = agoraMs;
-            window.ZGestorApp.showToast('Cache rápido do navegador otimizado: seus arquivos PDF permanecem salvos no Cofre Digital em Nuvem.', 'info');
+            window.ZGestorApp.showToast('Não foi possível salvar neste navegador. Mantenha esta página aberta até a confirmação na nuvem e exporte um backup.', 'error');
           }
         }
       }
-      if (!this._suppressCloudSync && this._initialCloudSyncDone && this.supabaseConnected && this.supabase && this.supabaseConfig?.autoSync !== false) {
+      this._setCloudStatus(this.statusNuvem || 'LOCAL', this.ultimoErroNuvem || '');
+      if (!this._suppressCloudSync && this.supabaseConnected && this.supabase && this.supabaseConfig?.autoSync !== false) {
         this._agendarSyncNuvem();
       }
       this._agendarSnapshotAutomaticoLocal();
@@ -1143,6 +1161,8 @@
         this._deletedCloudIds.set(colecao, set);
       }
       set.add(String(id));
+      if (this._pendingCloudRows) this._pendingCloudRows.delete(`${colecao}:${id}`);
+      this._persistPendingCloudChanges();
     }
 
     _agendarSnapshotAutomaticoLocal() {
@@ -2065,21 +2085,6 @@
       this._escritorioUpdatedLocalAt = Date.now();
       this.saveLocalData();
 
-      // Envia imediatamente a configuração do escritório (incluindo QR Codes PIX) para o Supabase
-      if (this.supabaseConnected && this.supabase && this.supabaseConfig?.autoSync !== false) {
-        const agora = new Date().toISOString();
-        const escPayload = this.data.escritorio;
-        this.supabase
-          .from('zgestor_config')
-          .upsert([{ chave: 'escritorio', dados: escPayload, updated_at: agora }], { onConflict: 'chave' })
-          .then(({ error }) => {
-            if (!error) {
-              this._cloudCfgEscritorioJson = JSON.stringify(escPayload || {});
-            }
-          })
-          .catch(() => {});
-      }
-
       this.registrarLog('CONFIG_ESCRITORIO_PIX', 'Honorários', `Dados do escritório e Contas/QR Codes PIX atualizados.`);
       return this.data.escritorio;
     }
@@ -2106,6 +2111,11 @@
     }
 
     initSupabaseClient() {
+      if (this.modoHomologacaoLocal) {
+        this.supabase = null;
+        this.supabaseConnected = false;
+        return false;
+      }
       if (this.supabaseConfig.url && this.supabaseConfig.anonKey && window.supabase) {
         try {
           this.supabase = window.supabase.createClient(this.supabaseConfig.url, this.supabaseConfig.anonKey);
@@ -2162,423 +2172,293 @@
       return todos;
     }
 
-    _mesclarColecaoNuvemSegura(col, listaNuvem = [], listaLocal = []) {
-      const arrNuvem = Array.isArray(listaNuvem) ? listaNuvem : [];
-      const arrLocal = Array.isArray(listaLocal) ? listaLocal : [];
-      let curouDadosNuvem = false;
-
-      if (arrLocal.length === 0) {
-        return { lista: arrNuvem, curouDadosNuvem: false };
-      }
-
-      const excluidosExplicitos = (this._deletedCloudIds && this._deletedCloudIds.get(col)) || new Set();
-      const localPorId = new Map();
-      for (let i = 0; i < arrLocal.length; i++) {
-        const it = arrLocal[i];
-        if (it && it.id) localPorId.set(String(it.id), it);
-      }
-
-      const ehPlaceholderRecup = (emp) => Boolean(
-        emp && emp._recuperado_aguardando_nome &&
-        /^(Empregador Doméstico PF|Empresa em Onboarding|Cliente Cadastrado)\b/.test(String(emp.razao_social || ''))
-      );
-
-      const idsDemoIgnorar = new Set(['pag-1', 'pag-2', 'pag-3', 'pag-prev-2', 'hon-1', 'hon-2', 'hon-3', 'hon-4', 'hon-prev-2']);
-      const nuvemPorId = new Set(arrNuvem.filter(x => x && x.id).map(x => String(x.id)));
-      const localHonPorEmpComp = col === 'honorarios' ? new Map() : null;
-      if (localHonPorEmpComp) {
-        for (let i = 0; i < arrLocal.length; i++) {
-          const lh = arrLocal[i];
-          if (lh && lh.empresa_id && lh.competencia && !lh.cliente_avulso && (!lh.tipo_lancamento || lh.tipo_lancamento === 'MENSAL')) {
-            localHonPorEmpComp.set(`${lh.empresa_id}::${lh.competencia}`, lh);
-          }
+    // A fila contém apenas alterações feitas neste aparelho. Dados baixados nunca
+    // viram confirmação de envio, e a fila sobrevive a recarregamentos e falta de rede.
+    _initPendingCloudChanges() {
+      this._pendingCloudRows = new Map();
+      this._pendingCloudConfigs = new Map();
+      this._deletedCloudIds = new Map();
+      try {
+        const saved = JSON.parse(localStorage.getItem(CLOUD_PENDING_KEY) || 'null');
+        if (saved && saved.url === this.supabaseConfig.url) {
+          this._pendingCloudRows = new Map(saved.rows || []);
+          this._pendingCloudConfigs = new Map(saved.configs || []);
+          this._deletedCloudIds = new Map((saved.deleted || []).map(([col, ids]) => [col, new Set(ids)]));
         }
-      }
-
-      const resultado = arrNuvem
-        .filter(itemNuvem => itemNuvem && itemNuvem.id && !excluidosExplicitos.has(String(itemNuvem.id)))
-        .map(itemNuvem => {
-          const idStr = String(itemNuvem.id);
-          const itemLocal = localPorId.get(idStr);
-
-          // Auto-cura financeira: se outro PC do escritório tiver baixa ou ajuste salvo em honorário mensal que ainda estava zerado na recuperação
-          if (col === 'honorarios' && itemNuvem.empresa_id && itemNuvem.competencia && !itemNuvem.cliente_avulso) {
-            const candLocal = itemLocal || localHonPorEmpComp.get(`${itemNuvem.empresa_id}::${itemNuvem.competencia}`);
-            if (candLocal && !idsDemoIgnorar.has(String(candLocal.id))) {
-              const pagoNuvem = Number(itemNuvem.valor_pago || 0);
-              const pagoLocal = Number(candLocal.valor_pago || 0);
-              const antNuvem = Number(itemNuvem.saldo_anterior || 0);
-              const antLocal = Number(candLocal.saldo_anterior || 0);
-              const extLocal = Number(candLocal.servicos_extras || 0);
-              const descLocal = Number(candLocal.desconto || 0);
-              if (
-                (pagoNuvem === 0 && pagoLocal > 0) ||
-                (itemNuvem._aguardando_resgate_baixa_local && (pagoLocal > 0 || antLocal > antNuvem || extLocal > 0 || descLocal > 0))
-              ) {
-                const curado = {
-                  ...itemNuvem,
-                  valor_mensal: Number(candLocal.valor_mensal ?? itemNuvem.valor_mensal ?? 0),
-                  saldo_anterior: Math.max(antNuvem, antLocal),
-                  servicos_extras: extLocal || Number(itemNuvem.servicos_extras || 0),
-                  desconto: descLocal || Number(itemNuvem.desconto || 0),
-                  valor_pago: Math.max(pagoNuvem, pagoLocal),
-                  saldo_aberto: Number(candLocal.saldo_aberto ?? itemNuvem.saldo_aberto ?? 0),
-                  status: candLocal.status || itemNuvem.status,
-                  canal_pagamento: candLocal.canal_pagamento || itemNuvem.canal_pagamento,
-                  observacoes: candLocal.observacoes || itemNuvem.observacoes
-                };
-                delete curado._aguardando_resgate_baixa_local;
-                curouDadosNuvem = true;
-                return curado;
-              }
-            }
-          }
-
-          if (!itemLocal) return itemNuvem;
-
-          // Auto-cura: se outro computador do escritório tiver o nome/CPF/CNPJ real de um cadastro recuperado, restaura automaticamente
-          if (col === 'empresas' && ehPlaceholderRecup(itemNuvem) && !ehPlaceholderRecup(itemLocal) && itemLocal.razao_social) {
-            const curado = { ...itemNuvem, ...itemLocal };
-            delete curado._recuperado_aguardando_nome;
-            curouDadosNuvem = true;
-            return curado;
-          }
-
-          // Auto-cura: se colaborador já tinha senha própria cadastrada localmente, preserva sobre senha temporária de recuperação
-          if (col === 'profiles' && itemNuvem._senha_temporaria_recuperada && itemLocal.senha_hash && !itemLocal._senha_temporaria_recuperada) {
-            const curado = { ...itemNuvem, senha_hash: itemLocal.senha_hash, senha_salt: itemLocal.senha_salt };
-            delete curado._senha_temporaria_recuperada;
-            curouDadosNuvem = true;
-            return curado;
-          }
-
-          return itemNuvem;
-        });
-
-      // Resgata automaticamente pagamentos (honorario_pagamentos) e cobranças AVULSAS / 13º existentes apenas no cache local de outra máquina do escritório
-      if (col === 'honorario_pagamentos') {
-        for (let i = 0; i < arrLocal.length; i++) {
-          const pLoc = arrLocal[i];
-          if (!pLoc || !pLoc.id) continue;
-          const pid = String(pLoc.id);
-          if (nuvemPorId.has(pid) || excluidosExplicitos.has(pid) || idsDemoIgnorar.has(pid)) continue;
-          if (String(pLoc.empresa_id || '').startsWith('emp-') && !['emp-1', 'emp-2', 'emp-3', 'emp-4'].includes(pLoc.empresa_id)) {
-            resultado.push(pLoc);
-            nuvemPorId.add(pid);
-            curouDadosNuvem = true;
-          } else if (!pLoc.empresa_id && pLoc.honorario_id && Number(pLoc.valor || 0) > 0) {
-            resultado.push(pLoc);
-            nuvemPorId.add(pid);
-            curouDadosNuvem = true;
-          }
-        }
-      } else if (col === 'honorarios') {
-        for (let i = 0; i < arrLocal.length; i++) {
-          const hLoc = arrLocal[i];
-          if (!hLoc || !hLoc.id) continue;
-          const hid = String(hLoc.id);
-          if (nuvemPorId.has(hid) || excluidosExplicitos.has(hid) || idsDemoIgnorar.has(hid)) continue;
-          const ehAvulsoOu13 = hLoc.cliente_avulso || hLoc.tipo_lancamento === 'AVULSO' || hLoc.tipo_lancamento === 'DECIMO_TERCEIRO';
-          if (ehAvulsoOu13 && !['emp-1', 'emp-2', 'emp-3', 'emp-4'].includes(hLoc.empresa_id)) {
-            resultado.push(hLoc);
-            nuvemPorId.add(hid);
-            curouDadosNuvem = true;
-          }
-        }
-      }
-
-      return { lista: resultado, curouDadosNuvem };
+      } catch (_) {}
+      // Reaplica a fila antes de exibir a tela, inclusive se o navegador fechou
+      // entre a gravação da fila e a gravação do cache principal.
+      this._getCloudCollections().forEach(col => {
+        this.data[col] = this._mesclarColecaoNuvemSegura(col, this.data[col] || []).lista;
+      });
+      for (const [key, json] of this._pendingCloudConfigs) this.data[key] = JSON.parse(json);
+      this._observeLocalCloudData();
     }
 
-    _registrarSnapshotNuvem() {
-      if (!this._cloudRowHashes) this._cloudRowHashes = new Map();
-      if (!this._cloudColIds) this._cloudColIds = new Map();
-      this._cloudRowHashes.clear();
-      this._cloudColIds.clear();
-      this._getCloudCollections().forEach(col => {
-        const arr = Array.isArray(this.data?.[col]) ? this.data[col] : [];
-        const idSet = new Set();
-        for (let i = 0; i < arr.length; i++) {
-          const item = arr[i];
-          if (!item || !item.id) continue;
-          const idStr = String(item.id);
-          idSet.add(idStr);
-          this._cloudRowHashes.set(`${col}:${idStr}`, JSON.stringify(item));
+    _observeLocalCloudData() {
+      this._observedCloudRows = new Map();
+      this._getCloudCollections().forEach(col => (this.data[col] || []).forEach(item => {
+        if (item?.id) this._observedCloudRows.set(`${col}:${item.id}`, JSON.stringify(item));
+      }));
+      this._observedCloudConfigs = new Map([
+        ['escritorio', JSON.stringify(this.data.escritorio || {})],
+        ['modelos_tarefas', JSON.stringify(this.data.modelos_tarefas || [])]
+      ]);
+    }
+
+    _captureLocalCloudChanges() {
+      if (!this._observedCloudRows) return;
+      this._getCloudCollections().forEach(col => (this.data[col] || []).forEach(item => {
+        if (!item?.id) return;
+        const key = `${col}:${item.id}`;
+        const json = JSON.stringify(item);
+        if (this._observedCloudRows.get(key) !== json) {
+          this._pendingCloudRows.set(key, { colecao: col, id: String(item.id), json });
+          this._deletedCloudIds.get(col)?.delete(String(item.id));
         }
-        this._cloudColIds.set(col, idSet);
+      }));
+      for (const key of ['escritorio', 'modelos_tarefas']) {
+        const json = JSON.stringify(this.data[key] || (key === 'escritorio' ? {} : []));
+        if (this._observedCloudConfigs.get(key) !== json) this._pendingCloudConfigs.set(key, json);
+      }
+      this._observeLocalCloudData();
+      this._persistPendingCloudChanges();
+    }
+
+    _persistPendingCloudChanges() {
+      if (!this._pendingCloudRows) return;
+      try {
+        localStorage.setItem(CLOUD_PENDING_KEY, JSON.stringify({
+          url: this.supabaseConfig.url,
+          rows: Array.from(this._pendingCloudRows),
+          configs: Array.from(this._pendingCloudConfigs),
+          deleted: Array.from(this._deletedCloudIds, ([col, ids]) => [col, Array.from(ids)])
+        }));
+        this._pendingStorageFailed = false;
+      } catch (_) {
+        this._pendingStorageFailed = true;
+      }
+    }
+
+    hasPendingCloudChanges() {
+      return Boolean(this._pendingCloudRows?.size || this._pendingCloudConfigs?.size ||
+        Array.from(this._deletedCloudIds?.values() || []).some(ids => ids.size));
+    }
+
+    getCloudSyncLabel() {
+      if (this._localStorageFailed || this._pendingStorageFailed) return 'Falha ao salvar no aparelho — mantenha a página aberta';
+      if (!this.supabaseConnected) return 'Salvo somente neste aparelho';
+      if (this.statusNuvem === 'ERRO') return this.hasPendingCloudChanges() ? 'Falha na nuvem — alterações pendentes' : 'Sem confirmação da nuvem';
+      if (this.supabaseConfig?.autoSync === false) return 'Sincronização automática desativada';
+      if (this.hasPendingCloudChanges() || this.statusNuvem === 'SINCRONIZANDO') return 'Salvando na nuvem…';
+      return this._initialCloudSyncDone ? 'Salvo na nuvem' : 'Conectando à nuvem…';
+    }
+
+    _setCloudStatus(status, error = '') {
+      this.statusNuvem = status;
+      this.ultimoErroNuvem = error;
+      const indicator = typeof document !== 'undefined' && document.getElementById('cloud-save-status');
+      if (indicator) {
+        indicator.textContent = this.getCloudSyncLabel();
+        indicator.title = error || (this.ultimaSyncNuvem ? `Última confirmação: ${this.ultimaSyncNuvem}` : '');
+        indicator.className = `text-[11px] font-semibold ${status === 'ERRO' ? 'text-rose-700' : this.hasPendingCloudChanges() ? 'text-amber-700' : 'text-slate-600'}`;
+      }
+    }
+
+    _mesclarColecaoNuvemSegura(col, listaNuvem = []) {
+      const excluded = this._deletedCloudIds.get(col) || new Set();
+      const rows = new Map(listaNuvem.filter(item => item?.id && !excluded.has(String(item.id)))
+        .map(item => [String(item.id), item]));
+      for (const pending of this._pendingCloudRows.values()) {
+        if (pending.colecao === col && !excluded.has(pending.id)) rows.set(pending.id, JSON.parse(pending.json));
+      }
+      return { lista: Array.from(rows.values()) };
+    }
+
+    _registrarSnapshotNuvem(source = this.data) {
+      this._cloudRowHashes = new Map();
+      this._cloudColIds = new Map();
+      this._getCloudCollections().forEach(col => {
+        const ids = new Set();
+        (source[col] || []).forEach(item => {
+          if (!item?.id) return;
+          ids.add(String(item.id));
+          this._cloudRowHashes.set(`${col}:${item.id}`, JSON.stringify(item));
+        });
+        this._cloudColIds.set(col, ids);
       });
-      this._cloudCfgEscritorioJson = JSON.stringify(this.data?.escritorio || {});
-      this._cloudCfgModelosJson = JSON.stringify(this.data?.modelos_tarefas || []);
+      this._cloudCfgEscritorioJson = JSON.stringify(source.escritorio || {});
+      this._cloudCfgModelosJson = JSON.stringify(source.modelos_tarefas || []);
       this._cloudBaselineReady = true;
     }
 
     _agendarSyncNuvem() {
-      if (!this._initialCloudSyncDone || !this._cloudBaselineReady) return;
       if (this._cloudSyncTimer) clearTimeout(this._cloudSyncTimer);
-      this.statusNuvem = 'SINCRONIZANDO';
+      this._setCloudStatus('SINCRONIZANDO');
       this._cloudSyncTimer = setTimeout(() => {
         this._cloudSyncTimer = null;
         this.pushToSupabase({ silent: true }).catch(() => {});
-      }, 1500);
+      }, 300);
     }
 
-    async pushToSupabase(opts = {}) {
-      if (!this.supabaseConnected || !this.supabase) {
-        this.statusNuvem = 'LOCAL';
-        return { ok: false, message: 'Supabase não conectado.' };
-      }
-      // Bloqueio rígido anti-perda: jamais envia dados automáticos antes de concluir ao menos 1 pull íntegro da nuvem
-      if (!this._initialCloudSyncDone && !opts.forceManual && !opts.forceEmpty) {
-        const pullRes = await this.syncFromSupabase();
-        if (!pullRes || !pullRes.ok || !this._initialCloudSyncDone) {
-          return { ok: false, message: 'Sincronização inicial pendente — envio automático bloqueado para proteger os dados da nuvem.' };
+    // Serializa leituras e escritas para uma resposta antiga não substituir uma
+    // edição nova nem confirmar como enviado algo editado durante a requisição.
+    _queueCloudOperation(operation) {
+      const promise = (this._cloudOperation || Promise.resolve()).catch(() => {}).then(operation);
+      this._cloudOperation = promise;
+      return promise;
+    }
+
+    pushToSupabase(opts = {}) {
+      if (this._pushInFlight) return this._pushInFlight;
+      this._pushInFlight = this._queueCloudOperation(async () => {
+        if (!this.supabaseConnected || !this.supabase) {
+          this._setCloudStatus('LOCAL');
+          return { ok: false, message: 'Supabase não conectado. Alterações salvas neste aparelho.' };
         }
-      }
+        this._captureLocalCloudChanges();
+        if (opts.forceEmpty) {
+          // A restauração explícita deve preservar o conteúdo escolhido pelo Admin.
+          if (!this._cloudBaselineReady) this._registrarSnapshotNuvem({});
+        } else if (!this._initialCloudSyncDone || !this._cloudBaselineReady) {
+          const pull = await this._pullFromSupabase();
+          if (!pull.ok) return pull;
+        }
+        return this._pushPendingToSupabase(opts);
+      }).finally(() => { this._pushInFlight = null; });
+      return this._pushInFlight;
+    }
+
+    async _pushPendingToSupabase(opts = {}) {
       try {
-        this.statusNuvem = 'SINCRONIZANDO';
-        const colecoes = this._getCloudCollections();
+        this._captureLocalCloudChanges();
+        this._setCloudStatus('SINCRONIZANDO');
         const agora = new Date().toISOString();
-        const usarDelta = Boolean(this._cloudBaselineReady && !opts.forceManual && !opts.forceEmpty);
-
-        for (const col of colecoes) {
-          const arr = Array.isArray(this.data[col]) ? this.data[col] : [];
-          const excluidosExplicitos = (this._deletedCloudIds && this._deletedCloudIds.get(col)) || new Set();
-
-          if (usarDelta) {
-            const currentIds = new Set();
-            const alterados = [];
-            for (let i = 0; i < arr.length; i++) {
-              const item = arr[i];
-              if (!item || !item.id) continue;
-              const idStr = String(item.id);
-              currentIds.add(idStr);
-              const jsonAtual = JSON.stringify(item);
-              const chave = `${col}:${idStr}`;
-              if (this._cloudRowHashes.get(chave) !== jsonAtual) {
-                alterados.push({ item, idStr, jsonAtual, chave });
-              }
-            }
-
-            if (alterados.length > 0) {
-              const rows = alterados.map(a => ({
-                colecao: col,
-                id: a.idStr,
-                dados: a.item,
-                updated_at: agora
-              }));
-              for (let i = 0; i < rows.length; i += 100) {
-                const chunk = rows.slice(i, i + 100);
-                const { error } = await this.supabase
-                  .from('zgestor_registros')
-                  .upsert(chunk, { onConflict: 'colecao,id' });
-                if (error) throw new Error(error.message || 'Erro ao enviar ' + col);
-              }
-              alterados.forEach(a => this._cloudRowHashes.set(a.chave, a.jsonAtual));
-            }
-
-            // SOMENTE apaga na nuvem registros que o usuário excluiu explicitamente (tombstones)
-            if (excluidosExplicitos.size > 0) {
-              const idsRemovidos = Array.from(excluidosExplicitos).filter(id => !currentIds.has(id));
-              for (let j = 0; j < idsRemovidos.length; j += 100) {
-                const delChunk = idsRemovidos.slice(j, j + 100);
-                await this.supabase
-                  .from('zgestor_registros')
-                  .delete()
-                  .eq('colecao', col)
-                  .in('id', delChunk);
-              }
-              idsRemovidos.forEach(oldId => {
-                this._cloudRowHashes.delete(`${col}:${oldId}`);
-                excluidosExplicitos.delete(oldId);
-              });
-            }
-            this._cloudColIds.set(col, currentIds);
-            continue;
+        const full = opts.forceManual || opts.forceEmpty;
+        const pending = full ? this._getCloudCollections().flatMap(col => (this.data[col] || [])
+          .filter(item => item?.id).map(item => ({ colecao: col, id: String(item.id), json: JSON.stringify(item) })))
+          : Array.from(this._pendingCloudRows.values());
+        for (let i = 0; i < pending.length; i += 100) {
+          const batch = pending.slice(i, i + 100);
+          const { error } = await this.supabase.from('zgestor_registros').upsert(batch.map(row => ({
+            colecao: row.colecao, id: row.id, dados: JSON.parse(row.json), updated_at: agora
+          })), { onConflict: 'colecao,id' });
+          if (error) throw new Error(error.message || 'Falha ao salvar os registros.');
+          for (const row of batch) {
+            const key = `${row.colecao}:${row.id}`;
+            this._cloudRowHashes.set(key, row.json);
+            if (this._pendingCloudRows.get(key)?.json === row.json) this._pendingCloudRows.delete(key);
           }
-
-          const rows = arr
-            .filter(item => item && item.id)
-            .map(item => ({
-              colecao: col,
-              id: String(item.id),
-              dados: item,
-              updated_at: agora
-            }));
-
-          // Upsert em lotes de 100 registros
-          for (let i = 0; i < rows.length; i += 100) {
-            const chunk = rows.slice(i, i + 100);
-            const { error } = await this.supabase
-              .from('zgestor_registros')
-              .upsert(chunk, { onConflict: 'colecao,id' });
-            if (error) throw new Error(error.message || 'Erro ao enviar ' + col);
+          this._persistPendingCloudChanges();
+        }
+        for (const col of this._getCloudCollections()) {
+          const deleted = this._deletedCloudIds.get(col) || new Set();
+          const ids = new Set(deleted);
+          if (opts.forceEmpty || this._forcarSubstituicaoCompletaNuvem) {
+            const localIds = new Set((this.data[col] || []).map(row => String(row.id)));
+            (await this._fetchPaginatedRegistros('id', col)).forEach(row => {
+              if (!localIds.has(String(row.id))) ids.add(String(row.id));
+            });
           }
-
-          // Proteção anti-perda definitiva: NUNCA apaga registros da nuvem por ausência local,
-          // exceto em restauração explícita de backup pelo Admin (forceEmpty === true) ou exclusão explícita (tombstones)
-          if (opts.forceEmpty === true || this._forcarSubstituicaoCompletaNuvem === true) {
-            const existentes = await this._fetchPaginatedRegistros('id', col);
-            if (Array.isArray(existentes) && existentes.length > 0) {
-              const idsLocais = new Set(rows.map(r => r.id));
-              const idsRemover = existentes.map(x => x.id).filter(id => !idsLocais.has(id));
-              for (let j = 0; j < idsRemover.length; j += 100) {
-                const delChunk = idsRemover.slice(j, j + 100);
-                await this.supabase
-                  .from('zgestor_registros')
-                  .delete()
-                  .eq('colecao', col)
-                  .in('id', delChunk);
-              }
-            }
-          } else if (excluidosExplicitos.size > 0) {
-            const idsLocais = new Set(rows.map(r => r.id));
-            const idsRemover = Array.from(excluidosExplicitos).filter(id => !idsLocais.has(id));
-            for (let j = 0; j < idsRemover.length; j += 100) {
-              const delChunk = idsRemover.slice(j, j + 100);
-              await this.supabase
-                .from('zgestor_registros')
-                .delete()
-                .eq('colecao', col)
-                .in('id', delChunk);
-            }
-            excluidosExplicitos.clear();
+          const list = Array.from(ids);
+          for (let i = 0; i < list.length; i += 100) {
+            const batch = list.slice(i, i + 100);
+            const { error } = await this.supabase.from('zgestor_registros').delete().eq('colecao', col).in('id', batch);
+            if (error) throw new Error(error.message || 'Falha ao excluir os registros.');
+            batch.forEach(id => { deleted.delete(id); this._cloudRowHashes.delete(`${col}:${id}`); });
+            this._persistPendingCloudChanges();
           }
         }
-
-        const escJson = JSON.stringify(this.data.escritorio || {});
-        const modJson = JSON.stringify(this.data.modelos_tarefas || []);
-        if (!usarDelta || escJson !== this._cloudCfgEscritorioJson || modJson !== this._cloudCfgModelosJson) {
-          const configs = [
-            { chave: 'escritorio', dados: this.data.escritorio || {}, updated_at: agora },
-            { chave: 'modelos_tarefas', dados: this.data.modelos_tarefas || [], updated_at: agora }
-          ];
-          const { error: errCfg } = await this.supabase
-            .from('zgestor_config')
-            .upsert(configs, { onConflict: 'chave' });
-          if (errCfg) throw new Error(errCfg.message);
-          this._cloudCfgEscritorioJson = escJson;
-          this._cloudCfgModelosJson = modJson;
+        const configs = full ? new Map(['escritorio', 'modelos_tarefas'].map(key => [key, JSON.stringify(this.data[key])]))
+          : new Map(this._pendingCloudConfigs);
+        for (const [key, json] of configs) {
+          const { error } = await this.supabase.from('zgestor_config').upsert([
+            { chave: key, dados: JSON.parse(json), updated_at: agora }
+          ], { onConflict: 'chave' });
+          if (error) throw new Error(error.message || 'Falha ao salvar as configurações.');
+          if (this._pendingCloudConfigs.get(key) === json) this._pendingCloudConfigs.delete(key);
         }
-
-        if (!usarDelta) {
-          this._registrarSnapshotNuvem();
-        }
-        this._initialCloudSyncDone = true;
-        this.statusNuvem = 'CONECTADO';
+        this._captureLocalCloudChanges();
+        this._persistPendingCloudChanges();
         this.ultimaSyncNuvem = agora;
-        this.ultimoErroNuvem = '';
-        return { ok: true, message: 'Todos os dados foram sincronizados com segurança na nuvem Supabase!' };
+        this._initialCloudSyncDone = true;
+        this._setCloudStatus(this.hasPendingCloudChanges() ? 'SINCRONIZANDO' : 'CONECTADO');
+        if (this.hasPendingCloudChanges() && this.supabaseConfig.autoSync !== false) this._agendarSyncNuvem();
+        return { ok: true, message: this.hasPendingCloudChanges() ? 'Há alterações novas aguardando envio.' : 'Alterações confirmadas na nuvem.' };
       } catch (e) {
-        this.statusNuvem = 'ERRO';
-        this.ultimoErroNuvem = e.message || String(e);
-        if (!opts.silent) console.warn('Erro pushToSupabase:', e);
-        return { ok: false, message: 'Falha ao enviar para o Supabase: ' + (e.message || e) };
+        this._persistPendingCloudChanges();
+        this._setCloudStatus('ERRO', e.message || String(e));
+        return { ok: false, message: 'Falha ao salvar na nuvem. Alterações preservadas neste aparelho: ' + e.message };
       }
     }
 
-    async syncFromSupabase() {
+    syncFromSupabase() {
+      if (this._syncInFlight) return this._syncInFlight;
+      this._syncInFlight = this._queueCloudOperation(() => this._pullFromSupabase())
+        .finally(() => { this._syncInFlight = null; });
+      return this._syncInFlight;
+    }
+
+    async _pullFromSupabase() {
       if (!this.supabaseConnected || !this.supabase) {
-        this._initialCloudSyncDone = true;
-        this.statusNuvem = 'LOCAL';
+        this._setCloudStatus('LOCAL');
         return { ok: false, message: 'Supabase não configurado.' };
       }
-      if (this._syncInFlight) {
-        return this._syncInFlight;
-      }
-      this._syncInFlight = (async () => {
-        try {
-          // Salva ponto de restauração local antes de mesclar caso este navegador já possua dados relevantes
-          if (!this._preSyncBackupSaved && Array.isArray(this.data?.empresas) && this.data.empresas.length >= 10) {
-            this._preSyncBackupSaved = true;
-            await this.salvarPontoRestauracaoAutomatico('Backup Pré-Sincronização Nuvem').catch(() => {});
-          }
-
-          const registros = await this._fetchPaginatedRegistros('colecao, id, dados');
-
-          const { data: configs, error: errCfg } = await this.supabase
-            .from('zgestor_config')
-            .select('chave, dados');
-          if (errCfg) throw new Error(errCfg.message);
-
-          let atualizado = false;
-          let precisaSubirReconciliacao = false;
-
-          if (Array.isArray(configs) && configs.length > 0) {
-            configs.forEach(c => {
-              if (c.chave === 'escritorio' && c.dados && Object.keys(c.dados).length > 0) {
-                const editouRecente = this._escritorioUpdatedLocalAt && (Date.now() - this._escritorioUpdatedLocalAt < 10000);
-                if (!editouRecente && JSON.stringify(c.dados) !== JSON.stringify(this.data.escritorio || {})) {
-                  this.data.escritorio = { ...(this.data.escritorio || {}), ...c.dados };
-                  atualizado = true;
-                }
-              }
-              if (c.chave === 'modelos_tarefas' && Array.isArray(c.dados) && c.dados.length > 0) {
-                if (JSON.stringify(c.dados) !== JSON.stringify(this.data.modelos_tarefas || [])) {
-                  this.data.modelos_tarefas = c.dados;
-                  atualizado = true;
-                }
-              }
-            });
-          }
-
-          if (Array.isArray(registros) && registros.length > 0) {
-            const porColecao = {};
-            registros.forEach(r => {
-              if (!porColecao[r.colecao]) porColecao[r.colecao] = [];
-              if (r.dados) porColecao[r.colecao].push(r.dados);
-            });
-            this._getCloudCollections().forEach(col => {
-              if (Array.isArray(porColecao[col])) {
-                const { lista: mesclada, curouDadosNuvem } = this._mesclarColecaoNuvemSegura(col, porColecao[col], this.data[col]);
-                const novoJson = JSON.stringify(mesclada);
-                const atualJson = JSON.stringify(this.data[col] || []);
-                if (novoJson !== atualJson) {
-                  this.data[col] = mesclada;
-                  atualizado = true;
-                }
-                if (curouDadosNuvem) {
-                  precisaSubirReconciliacao = true;
-                }
-              }
-            });
-          }
-
-          const normMudou = this._normalizarDadosCarregados(this.data);
-          const reconciliou = this.reconciliarCarteiraOficial(this.data);
-          const desacoplouNuvem = this._desacoplarAnexosPesadosParaCofre(this.data, false);
-          if (normMudou || reconciliou || desacoplouNuvem) {
-            atualizado = true;
-            precisaSubirReconciliacao = true;
-          }
-
-          this._initialCloudSyncDone = true;
-          this._honMutVersion = (this._honMutVersion || 0) + 1;
-          this._registrarSnapshotNuvem();
-
-          if (atualizado) {
-            this._suppressCloudSync = !precisaSubirReconciliacao;
-            try { this.saveLocalData(); } finally { this._suppressCloudSync = false; }
-          }
-          this.statusNuvem = 'CONECTADO';
-          this.ultimaSyncNuvem = new Date().toISOString();
-          this.ultimoErroNuvem = '';
-          return {
-            ok: true,
-            atualizado,
-            message: atualizado
-              ? 'Dados atualizados diretamente da nuvem Supabase!'
-              : 'Conectado ao Supabase! Todos os registros estão sincronizados.'
-          };
-        } catch (e) {
-          // NUNCA marca _initialCloudSyncDone = true em caso de erro de rede, impedindo sobrescrita acidental da nuvem!
-          this.statusNuvem = 'ERRO';
-          this.ultimoErroNuvem = e.message || String(e);
-          return { ok: false, message: 'Falha ao sincronizar com Supabase: ' + e.message };
-        } finally {
-          this._syncInFlight = null;
+      try {
+        this._captureLocalCloudChanges();
+        this._setCloudStatus('SINCRONIZANDO');
+        if (!this._preSyncBackupSaved && (this.data.empresas || []).length >= 10) {
+          this._preSyncBackupSaved = true;
+          await this.salvarPontoRestauracaoAutomatico('Backup Pré-Sincronização Nuvem').catch(() => {});
         }
-      })();
-      return this._syncInFlight;
+        const registros = await this._fetchPaginatedRegistros('colecao, id, dados');
+        if (!Array.isArray(registros) || registros.length === 0) {
+          throw new Error('A nuvem não retornou registros. Dados locais preservados; verifique a conexão e as permissões de acesso.');
+        }
+        const { data: configs, error } = await this.supabase.from('zgestor_config').select('chave, dados');
+        if (error) throw new Error(error.message);
+        // Inclui também edições feitas enquanto o download estava em andamento.
+        this._captureLocalCloudChanges();
+        const remote = {};
+        this._getCloudCollections().forEach(col => { remote[col] = []; });
+        (registros || []).forEach(row => {
+          if (remote[row.colecao] && row.dados) remote[row.colecao].push(row.dados);
+        });
+        (configs || []).forEach(row => { if (['escritorio', 'modelos_tarefas'].includes(row.chave)) remote[row.chave] = row.dados; });
+        let atualizado = false;
+        this._getCloudCollections().forEach(col => {
+          const { lista } = this._mesclarColecaoNuvemSegura(col, remote[col]);
+          if (JSON.stringify(this.data[col] || []) !== JSON.stringify(lista)) {
+            this.data[col] = lista;
+            atualizado = true;
+          }
+        });
+        for (const key of ['escritorio', 'modelos_tarefas']) {
+          const json = this._pendingCloudConfigs.get(key);
+          const value = json ? JSON.parse(json) : remote[key];
+          if (value !== undefined && JSON.stringify(this.data[key]) !== JSON.stringify(value)) {
+            this.data[key] = value;
+            atualizado = true;
+          }
+        }
+        // O snapshot é dos dados efetivamente recebidos, nunca da mistura local.
+        this._registrarSnapshotNuvem(remote);
+        this._observeLocalCloudData();
+        const normalized = this._normalizarDadosCarregados(this.data);
+        const detached = this._desacoplarAnexosPesadosParaCofre(this.data, false);
+        this._captureLocalCloudChanges();
+        this._initialCloudSyncDone = true;
+        this._honMutVersion = (this._honMutVersion || 0) + 1;
+        this._suppressCloudSync = true;
+        try { this.saveLocalData(); } finally { this._suppressCloudSync = false; }
+        this.ultimaSyncNuvem = new Date().toISOString();
+        this._setCloudStatus(this.hasPendingCloudChanges() ? 'SINCRONIZANDO' : 'CONECTADO');
+        if (this.hasPendingCloudChanges() && this.supabaseConfig.autoSync !== false) this._agendarSyncNuvem();
+        return { ok: true, atualizado: atualizado || normalized || detached, message: 'Dados consultados na nuvem; alterações locais pendentes foram preservadas.' };
+      } catch (e) {
+        this._setCloudStatus('ERRO', e.message || String(e));
+        return { ok: false, message: 'Falha ao sincronizar com Supabase: ' + e.message };
+      }
     }
 
     async uploadArquivoParaNuvem(nomeArquivo, base64DataUrl, pasta = 'anexos') {
@@ -5615,7 +5495,7 @@
         0,
         Number(hon.valor_mensal || 0) +
         Number(hon.saldo_anterior || 0) +
-        Number(hon.servicos_extras || 0) -
+        Number(hon.parcela_decimo?.valor || 0) + Number(hon.servicos_extras || 0) -
         Number(hon.desconto || 0)
       );
       const saldoAberto = Math.max(0, Number((valorLiquido - somaPago).toFixed(2)));
@@ -6073,7 +5953,6 @@
 
       const ano = parseInt(opcoes.ano, 10) || 2026;
       const modoParcelas = opcoes.modoParcelas || 'AMBAS'; // 'AMBAS' | 'SOMENTE_1_DEZ' | 'SOMENTE_2_JAN' | 'UNICA_DEZ'
-      const diaFixo = opcoes.diaFixo ? parseInt(opcoes.diaFixo, 10) : null;
       const valorCustom = (opcoes.valorTotalCustom !== undefined && opcoes.valorTotalCustom !== null && opcoes.valorTotalCustom !== '')
         ? Number(opcoes.valorTotalCustom)
         : null;
@@ -6095,131 +5974,44 @@
       let criadas2 = 0;
       let ignoradas = 0;
 
-      empresasAlvo.forEach((emp, idx) => {
-        const valorTotal13 = (valorCustom !== null && empresasAlvo.length === 1)
-          ? valorCustom
-          : Number(emp.valor_honorario_padrao || 0);
-        if (!valorTotal13 || valorTotal13 <= 0) {
-          ignoradas++;
-          return;
-        }
-
-        const diaBase = diaFixo || Number(emp.dia_vencimento_honorario || 10);
-
-        if (modoParcelas === 'UNICA_DEZ') {
-          const jaTemUnica = this.data.honorarios.some(
-            h => h.empresa_id === emp.id && h.tipo_lancamento === 'DECIMO_TERCEIRO' && Number(h.ano_13) === ano && Number(h.parcela_13) === 1
-          );
-          if (jaTemUnica) {
-            ignoradas++;
-            return;
+      const unica = modoParcelas === 'UNICA_DEZ';
+      for (const emp of empresasAlvo) {
+        const total = Math.round(100 * (valorCustom !== null && empresasAlvo.length === 1
+          ? valorCustom : Number(emp.valor_honorario_padrao || 0)));
+        if (!Number.isSafeInteger(total) || total <= 0) { ignoradas++; continue; }
+        const anteriores = this.data.honorarios.filter(h => h.empresa_id === emp.id)
+          .map(h => h.parcela_decimo || (h.tipo_lancamento === 'DECIMO_TERCEIRO' ? h : null))
+          .filter(item => item && Number(item.ano_13) === ano);
+        const primeira = Math.round(total / 2);
+        for (const numero of [1, 2]) {
+          if (numero === 2 && (unica || modoParcelas === 'SOMENTE_1_DEZ')) continue;
+          if (numero === 1 && modoParcelas === 'SOMENTE_2_JAN') continue;
+          if (anteriores.some(item => unica || Number(item.total_parcelas_13) === 1 || Number(item.parcela_13) === numero)) {
+            ignoradas++; continue;
           }
-          const vencDez = this.calcularVencimentoHonorarioUtil(compParcela1, diaBase);
-          const honUnica = {
-            id: `hon-13u-${ano}-${Date.now()}-${idx}`,
-            empresa_id: emp.id,
-            tipo_lancamento: 'DECIMO_TERCEIRO',
-            ano_13: ano,
-            parcela_13: 1,
-            total_parcelas_13: 1,
-            descricao_cobranca: `13º HONORÁRIO ANUAL (${ano})`,
-            competencia: compParcela1,
-            competencia_referencia: `13º/${ano}`,
-            dia_base_vencimento: diaBase,
-            data_vencimento: vencDez,
-            valor_mensal: Number(valorTotal13.toFixed(2)),
-            saldo_anterior: 0,
-            competencia_saldo_anterior: '',
-            servicos_extras: 0,
-            desconto: 0,
-            valor_pago: 0,
-            saldo_aberto: Number(valorTotal13.toFixed(2)),
-            status: 'ABERTO',
-            observacoes: `Parcela única do 13º Honorário (${ano}) com vencimento em Dezembro/${ano}.`
+          const competencia = numero === 1 ? compParcela1 : compParcela2;
+          let mensal = this.data.honorarios.find(h => h.empresa_id === emp.id && h.competencia === competencia &&
+            !h.cliente_avulso && (!h.tipo_lancamento || h.tipo_lancamento === 'MENSAL'));
+          if (!mensal) {
+            const dia = Number(emp.dia_vencimento_honorario || 10);
+            mensal = {
+              id: 'hon-mensal-' + emp.id + '-' + competencia.replace('/', '-'),
+              empresa_id: emp.id, competencia, tipo_lancamento: 'MENSAL', descricao_cobranca: 'HONORÁRIO MENSAL',
+              dia_base_vencimento: dia, data_vencimento: this.calcularVencimentoHonorarioUtil(competencia, dia),
+              valor_mensal: Number(emp.valor_honorario_padrao || 0), saldo_anterior: 0, servicos_extras: 0,
+              desconto: 0, valor_pago: 0, saldo_aberto: 0, status: 'ABERTO'
+            };
+            this.data.honorarios.push(mensal);
+          }
+          mensal.parcela_decimo = {
+            ano_13: ano, parcela_13: numero, total_parcelas_13: unica ? 1 : 2,
+            descricao: '13º HONORÁRIO — ' + (unica ? 'PARCELA ÚNICA' : numero + 'ª PARCELA'),
+            valor: (unica ? total : numero === 1 ? primeira : total - primeira) / 100
           };
-          this.data.honorarios.push(honUnica);
-          this.recalcularHonorario(honUnica.id, false);
-          criadas1++;
-          return;
+          this.recalcularHonorario(mensal.id, false);
+          if (numero === 1) criadas1++; else criadas2++;
         }
-
-        const valorP1 = Number((valorTotal13 / 2).toFixed(2));
-        const valorP2 = Number((valorTotal13 - valorP1).toFixed(2));
-
-        // 1ª Parcela -> Vence em Dezembro (controlada na Competência 11/ano)
-        if (modoParcelas === 'AMBAS' || modoParcelas === 'SOMENTE_1_DEZ') {
-          const jaTemP1 = this.data.honorarios.some(
-            h => h.empresa_id === emp.id && h.tipo_lancamento === 'DECIMO_TERCEIRO' && Number(h.ano_13) === ano && Number(h.parcela_13) === 1
-          );
-          if (!jaTemP1) {
-            const vencDez = this.calcularVencimentoHonorarioUtil(compParcela1, diaBase);
-            const honP1 = {
-              id: `hon-13p1-${ano}-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 5)}`,
-              empresa_id: emp.id,
-              tipo_lancamento: 'DECIMO_TERCEIRO',
-              ano_13: ano,
-              parcela_13: 1,
-              total_parcelas_13: 2,
-              descricao_cobranca: `13º HONORÁRIO — 1ª PARCELA (1/2)`,
-              competencia: compParcela1,
-              competencia_referencia: `13º/${ano}`,
-              dia_base_vencimento: diaBase,
-              data_vencimento: vencDez,
-              valor_mensal: valorP1,
-              saldo_anterior: 0,
-              competencia_saldo_anterior: '',
-              servicos_extras: 0,
-              desconto: 0,
-              valor_pago: 0,
-              saldo_aberto: valorP1,
-              status: 'ABERTO',
-              observacoes: `1ª parcela (50%) do 13º Honorário ${ano} — Vencimento em Dezembro/${ano}.`
-            };
-            this.data.honorarios.push(honP1);
-            this.recalcularHonorario(honP1.id, false);
-            criadas1++;
-          } else {
-            ignoradas++;
-          }
-        }
-
-        // 2ª Parcela -> Vence em Janeiro do ano seguinte (controlada na Competência 12/ano)
-        if (modoParcelas === 'AMBAS' || modoParcelas === 'SOMENTE_2_JAN') {
-          const jaTemP2 = this.data.honorarios.some(
-            h => h.empresa_id === emp.id && h.tipo_lancamento === 'DECIMO_TERCEIRO' && Number(h.ano_13) === ano && Number(h.parcela_13) === 2
-          );
-          if (!jaTemP2) {
-            const vencJan = this.calcularVencimentoHonorarioUtil(compParcela2, diaBase);
-            const honP2 = {
-              id: `hon-13p2-${ano}-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 5)}`,
-              empresa_id: emp.id,
-              tipo_lancamento: 'DECIMO_TERCEIRO',
-              ano_13: ano,
-              parcela_13: 2,
-              total_parcelas_13: 2,
-              descricao_cobranca: `13º HONORÁRIO — 2ª PARCELA (2/2)`,
-              competencia: compParcela2,
-              competencia_referencia: `13º/${ano}`,
-              dia_base_vencimento: diaBase,
-              data_vencimento: vencJan,
-              valor_mensal: valorP2,
-              saldo_anterior: 0,
-              competencia_saldo_anterior: '',
-              servicos_extras: 0,
-              desconto: 0,
-              valor_pago: 0,
-              saldo_aberto: valorP2,
-              status: 'ABERTO',
-              observacoes: `2ª parcela (50%) do 13º Honorário ${ano} — Vencimento em Janeiro/${ano + 1}.`
-            };
-            this.data.honorarios.push(honP2);
-            this.recalcularHonorario(honP2.id, false);
-            criadas2++;
-          } else {
-            ignoradas++;
-          }
-        }
-      });
+      }
 
       if (criadas1 > 0 || criadas2 > 0) {
         this._honMutVersion = (this._honMutVersion || 0) + 1;

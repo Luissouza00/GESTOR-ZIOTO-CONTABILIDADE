@@ -141,6 +141,31 @@ window.ZGestorReports = {
   // ===========================================================================
   // RECIBO DE COBRANÇA DE HONORÁRIOS VIA PIX (INDIVIDUAL E EM LOTE)
   // ===========================================================================
+  agruparRecibosHonorarios(lista, idsFiltrados = null) {
+    const selecionados = Array.isArray(idsFiltrados) ? new Set(idsFiltrados) : null;
+    const grupos = new Map();
+    for (const hon of lista) {
+      const mensalOu13 = hon.empresa_id && !hon.cliente_avulso &&
+        (!hon.tipo_lancamento || ['MENSAL', 'DECIMO_TERCEIRO'].includes(hon.tipo_lancamento));
+      const key = mensalOu13 ? `${hon.empresa_id}:${hon.competencia}` : `avulso:${hon.id}`;
+      if (!grupos.has(key)) grupos.set(key, []);
+      grupos.get(key).push(hon);
+    }
+    return Array.from(grupos.values()).filter(itens =>
+      itens.some(h => Number(h.saldo_aberto) > 0) && (!selecionados || itens.some(h => selecionados.has(h.id)))
+    ).map(itens => {
+      if (itens.length === 1 || !itens.some(h => h.tipo_lancamento === 'DECIMO_TERCEIRO')) return itens;
+      const mensal = itens.find(h => !h.tipo_lancamento || h.tipo_lancamento === 'MENSAL') || itens[0];
+      const agrupado = { ...mensal, _itensRecibo: itens };
+      for (const campo of ['valor_mensal', 'saldo_anterior', 'servicos_extras', 'desconto', 'valor_pago', 'saldo_aberto']) {
+        agrupado[campo] = Number(itens.reduce((sum, h) => sum + Number(h[campo] || 0), 0).toFixed(2));
+      }
+      agrupado.status = agrupado.saldo_aberto > 0 ? 'ABERTO' : 'PAGO';
+      agrupado.observacoes = itens.map(h => h.observacoes).filter(Boolean).join(' | ');
+      return [agrupado];
+    }).flat().filter(h => h._itensRecibo || Number(h.saldo_aberto) > 0);
+  },
+
   gerarBlocoReciboPix(hon, emp, esc, numeroRecibo) {
     const V = window.ZGestorViews;
     esc = esc || window.zgestorDB.getEscritorioConfig();
@@ -152,9 +177,10 @@ window.ZGestorReports = {
     const compAnterior = hon.competencia_saldo_anterior || window.zgestorDB.obterCompetenciaAnterior(hon.competencia);
     const compExibicao = hon.competencia_referencia || hon.competencia;
     const descricaoItem = String(hon.descricao_cobranca || 'HONORÁRIO MENSAL').trim() || 'HONORÁRIO MENSAL';
-    const totalBruto = Math.max(0, Number(hon.valor_mensal || 0) + saldoAnterior + Number(hon.servicos_extras || 0) - Number(hon.desconto || 0));
+    const totalBruto = Math.max(0, Number(hon.valor_mensal || 0) + saldoAnterior + Number(hon.parcela_decimo?.valor || 0) + Number(hon.servicos_extras || 0) - Number(hon.desconto || 0));
     const valorCobrar = (hon.status === 'PAGO') ? 0 : Math.max(0, Number(hon.saldo_aberto !== undefined ? hon.saldo_aberto : totalBruto));
-    const pags = window.zgestorDB.data.honorario_pagamentos.filter(p => p.honorario_id === hon.id);
+    const idsRecibo = new Set((hon._itensRecibo || [hon]).map(h => h.id));
+    const pags = window.zgestorDB.data.honorario_pagamentos.filter(p => idsRecibo.has(p.honorario_id));
 
     // Canal de recebimento definido no lançamento ou para a empresa (PIX Principal, Secundário ou Autônomo)
     const canal = hon.canal_pagamento || (emp && emp.canal_pagamento_padrao) || 'PIX_PRINCIPAL';
@@ -224,7 +250,19 @@ window.ZGestorReports = {
               </tr>
             </thead>
             <tbody class="divide-y divide-slate-100">
-              ${Number(hon.valor_mensal || 0) === 0 && saldoAnterior > 0 ? `
+              ${hon._itensRecibo ? hon._itensRecibo.map(item => `
+                <tr>
+                  <td class="py-1.5 font-bold text-slate-800">${V.escapeHtml(item.tipo_lancamento === 'DECIMO_TERCEIRO'
+                    ? `13º HONORÁRIO ${item.ano_13 || ''} — ${Number(item.total_parcelas_13) === 1 ? 'PARCELA ÚNICA' : `${item.parcela_13}ª PARCELA`}`
+                    : (item.descricao_cobranca || 'HONORÁRIO MENSAL'))}</td>
+                  <td class="py-1.5 text-center">${V.escapeHtml(item.competencia_referencia || item.competencia)}</td>
+                  <td class="py-1.5 text-center">${V.formatDate(item.data_vencimento)}</td>
+                  <td class="py-1.5 text-right font-semibold">${V.formatCurrency(item.valor_mensal)}</td>
+                </tr>`).join('') + (saldoAnterior > 0 ? `
+                <tr><td class="py-1.5 font-bold text-amber-900">(+) Saldo anterior</td>
+                  <td class="text-center">${V.escapeHtml(compAnterior)}</td><td class="text-center">Acumulado</td>
+                  <td class="text-right font-bold">${V.formatCurrency(saldoAnterior)}</td></tr>` : '')
+                : Number(hon.valor_mensal || 0) === 0 && saldoAnterior > 0 ? `
                 <tr>
                   <td class="py-1.5 font-bold text-slate-800">
                     ${V.escapeHtml(descricaoItem)}
@@ -250,6 +288,7 @@ window.ZGestorReports = {
                   </tr>
                 ` : ''}
               `}
+              ${hon.parcela_decimo ? `<tr><td class="py-1.5 font-bold">${V.escapeHtml(hon.parcela_decimo.descricao)}</td><td class="text-center">${V.escapeHtml(hon.competencia)}</td><td class="text-center">${V.formatDate(hon.data_vencimento)}</td><td class="text-right">${V.formatCurrency(hon.parcela_decimo.valor)}</td></tr>` : ''}
               ${Number(hon.servicos_extras) > 0 ? `
                 <tr>
                   <td class="py-1.5 text-slate-700">(+) Serviços Extras / Taxas / Solicitações Avulsas no Mês</td>
@@ -282,7 +321,7 @@ window.ZGestorReports = {
               </tr>
             </tfoot>
           </table>
-          ${hon.observacoes ? `<div class="mt-1 text-[10px] text-slate-600"><strong>Observações:</strong> ${hon.observacoes}</div>` : ''}
+          ${hon.observacoes ? `<div class="mt-1 text-[10px] text-slate-600"><strong>Observações:</strong> ${V.escapeHtml(hon.observacoes)}</div>` : ''}
         </div>
 
         <div class="mt-2.5 px-3.5 py-2.5 rounded-lg bg-emerald-50 border border-emerald-600 flex items-center justify-between gap-3">
@@ -363,9 +402,14 @@ window.ZGestorReports = {
 
   imprimirReciboHonorarioPix(honorarioId) {
     const db = window.zgestorDB;
-    db.sincronizarSaldosAnterioresHonorarios(window.ZGestorApp?.state?.competencia);
-    const hon = db.data.honorarios.find(h => h.id === honorarioId);
-    if (!hon) return;
+    const original = db.data.honorarios.find(h => h.id === honorarioId);
+    if (!original) return;
+    db.sincronizarSaldosAnterioresHonorarios(original.competencia);
+    const hon = this.agruparRecibosHonorarios(db.data.honorarios.filter(h => h.competencia === original.competencia), [honorarioId])[0];
+    if (!hon) {
+      window.ZGestorApp?.showToast?.('Este honorário já se encontra quitado (sem saldo em aberto a cobrar).', 'info');
+      return;
+    }
     const saldoAberto = Number(hon.saldo_aberto !== undefined ? hon.saldo_aberto : hon.valor_mensal);
     if (saldoAberto <= 0 || hon.status === 'PAGO') {
       if (window.ZGestorApp?.showToast) {
@@ -388,9 +432,8 @@ window.ZGestorReports = {
     const db = window.zgestorDB;
     db.sincronizarSaldosAnterioresHonorarios(competencia);
     const esc = db.getEscritorioConfig();
-    const setFiltro = Array.isArray(idsFiltrados) ? new Set(idsFiltrados) : null;
-    const listaAlvo = db.data.honorarios.filter(
-      h => h.competencia === competencia && Number(h.saldo_aberto) > 0 && (!setFiltro || setFiltro.has(h.id))
+    const listaAlvo = this.agruparRecibosHonorarios(
+      db.data.honorarios.filter(h => h.competencia === competencia), idsFiltrados
     );
 
     if (listaAlvo.length === 0) {
@@ -430,7 +473,7 @@ window.ZGestorReports = {
       const tAtraso = tComp.filter(t => t.data_entrega && t.data_entrega > t.prazo_entrega);
       const tPend = tComp.filter(t => !t.data_entrega);
       const honComp = db.data.honorarios.filter(h => h.competencia === comp);
-      const totPrev = honComp.reduce((s, h) => s + (Number(h.valor_mensal) + Number(h.saldo_anterior || 0) + Number(h.servicos_extras) - Number(h.desconto)), 0);
+      const totPrev = honComp.reduce((s, h) => s + (Number(h.valor_mensal) + Number(h.saldo_anterior || 0) + Number(h.parcela_decimo?.valor || 0) + Number(h.servicos_extras) - Number(h.desconto)), 0);
       const totPago = honComp.reduce((s, h) => s + Number(h.valor_pago), 0);
       const totAberto = honComp.reduce((s, h) => s + Number(h.saldo_aberto), 0);
 
@@ -872,7 +915,7 @@ window.ZGestorReports = {
       }
       db.sincronizarSaldosAnterioresHonorarios(comp);
       const lista = db.data.honorarios.filter(h => h.competencia === comp);
-      const totPrev = lista.reduce((s, h) => s + (Number(h.valor_mensal) + Number(h.saldo_anterior || 0) + Number(h.servicos_extras) - Number(h.desconto)), 0);
+      const totPrev = lista.reduce((s, h) => s + (Number(h.valor_mensal) + Number(h.saldo_anterior || 0) + Number(h.parcela_decimo?.valor || 0) + Number(h.servicos_extras) - Number(h.desconto)), 0);
       const totPago = lista.reduce((s, h) => s + Number(h.valor_pago), 0);
       const totAberto = lista.reduce((s, h) => s + Number(h.saldo_aberto), 0);
 
@@ -896,8 +939,8 @@ window.ZGestorReports = {
             ${lista.map(h => {
               const emp = db.obterEmpresaSegura ? db.obterEmpresaSegura(h.empresa_id, h) : db.data.empresas.find(e => e.id === h.empresa_id);
               const saldoAnt = Number(h.saldo_anterior || 0);
-              const liq = Math.max(0, Number(h.valor_mensal) + saldoAnt + Number(h.servicos_extras) - Number(h.desconto));
-              const extDesc = Number(h.servicos_extras) - Number(h.desconto);
+              const liq = Math.max(0, Number(h.valor_mensal) + saldoAnt + Number(h.parcela_decimo?.valor || 0) + Number(h.servicos_extras) - Number(h.desconto));
+              const extDesc = Number(h.parcela_decimo?.valor || 0) + Number(h.servicos_extras) - Number(h.desconto);
               return `
                 <tr>
                   <td class="py-2 px-2 font-bold">${V.escapeHtml(V.nomeEmp ? V.nomeEmp(emp, { comCodigo: true, fallbackObj: h }) : (emp ? emp.razao_social : '—'))}</td>

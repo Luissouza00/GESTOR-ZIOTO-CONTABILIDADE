@@ -1,0 +1,6 @@
+tests
+scratch
+backups
+node_modules
+.env
+.env.*

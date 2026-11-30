@@ -1,10 +1,10 @@
 {
   "name": "zgestor",
-  "version": "1.5.6",
+  "version": "1.5.7",
   "description": "ZGestor Contábil - Sistema de Gestão de Escritório e Portal do Cliente",
   "main": "index.html",
   "scripts": {
-    "test": "node teste-zgestor-local.cjs ."
+    "test": "node --test tests/*.test.cjs"
   },
   "keywords": [
     "contabilidade",

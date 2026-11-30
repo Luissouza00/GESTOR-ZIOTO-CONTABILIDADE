@@ -337,7 +337,7 @@ window.ZGestorViews = {
     const cndsVigentes = cnds.filter(c => db.calcularStatusValidadeCND(c).codigo === 'VIGENTE');
 
     const honComp = db.data.honorarios.filter(h => h.competencia === comp);
-    const totalHonPrevisto = honComp.reduce((s, h) => s + (Number(h.valor_mensal) + Number(h.saldo_anterior || 0) + Number(h.servicos_extras) - Number(h.desconto)), 0);
+    const totalHonPrevisto = honComp.reduce((s, h) => s + (Number(h.valor_mensal) + Number(h.saldo_anterior || 0) + Number(h.parcela_decimo?.valor || 0) + Number(h.servicos_extras) - Number(h.desconto)), 0);
     const totalHonPago = honComp.reduce((s, h) => s + Number(h.valor_pago), 0);
     const totalHonAberto = honComp.reduce((s, h) => s + Number(h.saldo_aberto), 0);
 
@@ -4643,7 +4643,7 @@ window.ZGestorViews = {
       }
       if (fTipoHon !== 'TODOS') {
         const tpLanc = h.tipo_lancamento || 'MENSAL';
-        if (fTipoHon !== tpLanc) return false;
+        if (fTipoHon !== tpLanc && !(fTipoHon === 'DECIMO_TERCEIRO' && h.parcela_decimo)) return false;
       }
       if (fStatusHon !== 'TODOS') {
         if (fStatusHon === 'PENDENTES') {
@@ -4674,7 +4674,7 @@ window.ZGestorViews = {
     });
 
     const totalSaldoAnteriorTransportado = listaHon.reduce((acc, h) => acc + Number(h.saldo_anterior || 0), 0);
-    const totalContratado = listaHon.reduce((acc, h) => acc + Math.max(0, Number(h.valor_mensal) + Number(h.saldo_anterior || 0) + Number(h.servicos_extras) - Number(h.desconto)), 0);
+    const totalContratado = listaHon.reduce((acc, h) => acc + Math.max(0, Number(h.valor_mensal) + Number(h.saldo_anterior || 0) + Number(h.parcela_decimo?.valor || 0) + Number(h.servicos_extras) - Number(h.desconto)), 0);
     const totalRecebidoMes = listaHon.reduce((acc, h) => acc + Number(h.valor_pago), 0);
     const totalSaldoAberto = listaHon.reduce((acc, h) => acc + Number(h.saldo_aberto), 0);
 
@@ -4985,7 +4985,7 @@ window.ZGestorViews = {
         const pags = pagsPorHon.get(h.id) || [];
         const saldoAnt = Number(h.saldo_anterior || 0);
         const compRefAnt = h.competencia_saldo_anterior || compAnt;
-        const totalLiquido = Math.max(0, Number(h.valor_mensal) + saldoAnt + Number(h.servicos_extras) - Number(h.desconto));
+        const totalLiquido = Math.max(0, Number(h.valor_mensal) + saldoAnt + Number(h.parcela_decimo?.valor || 0) + Number(h.servicos_extras) - Number(h.desconto));
         const tpLanc = h.tipo_lancamento || 'MENSAL';
         const docLinha = emp ? emp.cnpj : (h.documento_cliente || '');
         const podeImprimirRecibo = Number(h.saldo_aberto) > 0 && h.status !== 'PAGO';
@@ -5041,6 +5041,7 @@ window.ZGestorViews = {
                       ${h.avulso_transportado && Number(h.valor_mensal || 0) === 0 ? `
                         <span class="inline-block px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-bold">Transp. Avulso</span>
                       ` : `<div class="font-bold text-slate-800">${this.formatCurrency(h.valor_mensal)}</div>`}
+                      ${h.parcela_decimo ? `<div class="text-[11px]">${this.escapeHtml(h.parcela_decimo.descricao)}: ${this.formatCurrency(h.parcela_decimo.valor)}</div>` : ''}
                       ${Number(h.servicos_extras) > 0 ? `<div class="text-[11px] text-indigo-700">+ ${this.formatCurrency(h.servicos_extras)} extra</div>` : ''}
                       ${Number(h.desconto) > 0 ? `<div class="text-[11px] text-amber-700">- ${this.formatCurrency(h.desconto)} desc.</div>` : ''}
                     </td>
@@ -5521,7 +5522,7 @@ window.ZGestorViews = {
               Integração com Supabase (PostgreSQL Nuvem) & Backup
             </div>
             <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold ${db.statusNuvem === 'CONECTADO' ? 'bg-emerald-100 text-emerald-800 border border-emerald-300' : db.statusNuvem === 'ERRO' ? 'bg-rose-100 text-rose-800 border border-rose-300' : 'bg-amber-100 text-amber-800 border border-amber-300'}">
-              ${db.statusNuvem === 'CONECTADO' ? '🟢 Nuvem Ativa' : db.statusNuvem === 'ERRO' ? '🔴 Verifique o SQL no Supabase' : (db.supabaseConnected ? '🟡 Pronto p/ Sincronizar' : '⚪ Modo Local')}
+              ${this.escapeHtml(db.getCloudSyncLabel())}
             </span>
           </div>
 
@@ -5676,7 +5677,7 @@ window.ZGestorViews = {
           <div class="zg-auth-footer mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-400">
             <span>ZGestor Enterprise PWA</span>
             <span class="zg-auth-version inline-flex items-center gap-1 font-mono font-semibold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
-              <span class="zg-auth-dot w-1.5 h-1.5 rounded-full bg-emerald-500" style="width:6px;height:6px;"></span> ${window.ZGESTOR_VERSION || 'v1.5.6'}
+              <span class="zg-auth-dot w-1.5 h-1.5 rounded-full bg-emerald-500" style="width:6px;height:6px;"></span> ${window.ZGESTOR_VERSION || 'v1.5.7'}
             </span>
           </div>
         </div>

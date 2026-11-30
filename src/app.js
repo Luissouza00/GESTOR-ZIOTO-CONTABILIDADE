@@ -95,7 +95,7 @@ window.ZGestorApp = {
     } catch (_) {}
 
     const db = window.zgestorDB;
-    if (db.data.empresas && db.data.empresas.length > 0) {
+    if (!db.supabaseConnected && db.data.empresas && db.data.empresas.length > 0) {
       db.sincronizarSaldosAnterioresHonorarios(this.state.competencia);
       db.sincronizarPendenciasParcelamento(this.state.competencia);
     }
@@ -139,13 +139,20 @@ window.ZGestorApp = {
     this.renderAll();
     const executarAutoSyncNuvem = () => {
       if (!db.supabaseConnected || db.supabaseConfig?.autoSync === false) return;
-      if (db.statusNuvem === 'SINCRONIZANDO' || db._cloudSyncTimer) return;
+      if (db._pushInFlight || db._syncInFlight || db._cloudSyncTimer) return;
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       const modalAberto = Boolean(document.getElementById('modal-root')?.innerHTML?.trim());
       const tagAtiva = document.activeElement?.tagName;
       const digitando = tagAtiva === 'INPUT' || tagAtiva === 'TEXTAREA' || tagAtiva === 'SELECT';
       if (modalAberto || digitando) return;
-      db.syncFromSupabase().then(res => {
+      const atualizar = async () => {
+        if (db.hasPendingCloudChanges()) {
+          const envio = await db.pushToSupabase({ silent: true });
+          if (!envio.ok) return envio;
+        }
+        return db.syncFromSupabase();
+      };
+      atualizar().then(res => {
         if (res && res.ok && res.atualizado) {
           db.sincronizarSaldosAnterioresHonorarios(this.state.competencia);
           db.sincronizarPendenciasParcelamento(this.state.competencia);
@@ -163,10 +170,17 @@ window.ZGestorApp = {
       }).catch(() => {});
     }
     if (this._autoSyncInterval) clearInterval(this._autoSyncInterval);
-    this._autoSyncInterval = setInterval(executarAutoSyncNuvem, 90000);
+    this._autoSyncInterval = setInterval(executarAutoSyncNuvem, 15000);
     if (typeof window !== 'undefined' && window.addEventListener && !this._autoSyncFocusBound) {
       this._autoSyncFocusBound = true;
       window.addEventListener('focus', executarAutoSyncNuvem);
+      window.addEventListener('online', executarAutoSyncNuvem);
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') executarAutoSyncNuvem();
+        else if (db.supabaseConnected && db.supabaseConfig?.autoSync !== false && db.hasPendingCloudChanges()) {
+          db.pushToSupabase({ silent: true }).catch(() => {});
+        }
+      });
     }
   },
 
@@ -1053,7 +1067,7 @@ window.ZGestorApp = {
     const toggleBtnEl = document.getElementById('sidebar-toggle-btn');
     const versionEl = document.getElementById('sidebar-system-version');
     const versionCollapsedEl = document.getElementById('sidebar-collapsed-version');
-    const versaoAtual = window.ZGESTOR_VERSION || 'v1.5.6';
+    const versaoAtual = window.ZGESTOR_VERSION || 'v1.5.7';
 
     if (versionEl) versionEl.textContent = versaoAtual;
     if (versionCollapsedEl) {
@@ -1395,6 +1409,7 @@ window.ZGestorApp = {
             <i data-lucide="menu" class="w-5 h-5"></i>
           </button>
           <!-- SELETOR DE COMPETÊNCIA EM FORMATO DE CALENDÁRIO DE MESES -->
+          <span id="cloud-save-status" role="status" aria-live="polite" class="text-[11px] font-semibold text-slate-600">${escapeHtml(db.getCloudSyncLabel())}</span>
           <div id="competencia-calendar-wrapper" class="relative flex items-center gap-1 bg-indigo-50 p-1 rounded-xl border border-indigo-200 shadow-xs">
             <button
               type="button"
@@ -1501,7 +1516,7 @@ window.ZGestorApp = {
             <span>Tela: ${this.obterRotuloEscalaVisualizacao()}</span>
           </button>
           <span class="hidden lg:inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-100 text-slate-600 border border-slate-200 font-mono font-bold text-[10.5px]" title="Versão ativa do ZGestor">
-            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> ${window.ZGESTOR_VERSION || 'v1.5.6'}
+            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> ${window.ZGESTOR_VERSION || 'v1.5.7'}
           </span>
         </div>
 
@@ -6802,7 +6817,7 @@ window.ZGestorApp = {
     const hoje = new Date().toISOString().slice(0, 10);
     const V = window.ZGestorViews;
     const saldoAnt = Number(hon.saldo_anterior || 0);
-    const totalMes = Math.max(0, Number(hon.valor_mensal) + saldoAnt + Number(hon.servicos_extras) - Number(hon.desconto));
+    const totalMes = Math.max(0, Number(hon.valor_mensal) + saldoAnt + Number(hon.parcela_decimo?.valor || 0) + Number(hon.servicos_extras) - Number(hon.desconto));
 
     const canalBase = hon.canal_pagamento || (emp && emp.canal_pagamento_padrao) || 'PIX_PRINCIPAL';
     let contaSugerida = 'Conta PJ Principal (Itaú)';
@@ -7274,6 +7289,7 @@ window.ZGestorApp = {
               <span class="text-[10px] font-extrabold uppercase tracking-wider text-rose-700">Cobrança Anual em 2 Parcelas (Dezembro e Janeiro)</span>
               <h3 class="text-base font-bold text-slate-900">Gerar / Lançar 13º Honorário</h3>
               <p class="text-xs text-slate-500">1ª Parcela (50%) vence em <strong>Dezembro</strong> (Comp. 11) • 2ª Parcela (50%) vence em <strong>Janeiro</strong> (Comp. 12)</p>
+              <p class="text-xs font-semibold text-indigo-700 mt-1">Cada parcela entra no honorário mensal da empresa, com o mesmo vencimento. Se o mensal ainda não existir, ele será criado.</p>
             </div>
             <button type="button" onclick="ZGestorApp.closeModal()" class="text-slate-400 hover:text-slate-600 text-xl font-bold cursor-pointer">×</button>
           </div>
@@ -7293,15 +7309,7 @@ window.ZGestorApp = {
                   <option value="UNICA_DEZ">Parcela Única (100%) — Vence em Dezembro/${anoBase}</option>
                 </select>
               </div>
-              <div class="sm:col-span-2">
-                <label class="block font-bold text-slate-700 mb-1">Dia de Vencimento das Parcelas (prorroga se não útil)</label>
-                <select id="f-13-dia" class="w-full rounded-xl border border-slate-300 px-3 py-2 bg-white font-semibold">
-                  <option value="">Usar o dia de vencimento padrão de cada cliente (Dia 10 ou Dia 20)</option>
-                  <option value="10">Fixar Dia 10 (Dezembro e Janeiro, prorrogando p/ dia útil)</option>
-                  <option value="15">Fixar Dia 15 (Dezembro e Janeiro, prorrogando p/ dia útil)</option>
-                  <option value="20" selected>Fixar Dia 20 (Dezembro e Janeiro, prorrogando p/ dia útil)</option>
-                </select>
-              </div>
+
               <div>
                 <label class="block font-bold text-slate-700 mb-1">Valor Total 13º (se 1 cliente)</label>
                 <input id="f-13-valor-custom" type="number" step="0.01" min="0" placeholder="Automático (mensal)" class="w-full rounded-xl border border-slate-300 px-3 py-2 bg-white font-semibold" />
@@ -7391,7 +7399,6 @@ window.ZGestorApp = {
     try {
       const ano = parseInt(document.getElementById('f-13-ano')?.value, 10) || 2026;
       const modoParcelas = document.getElementById('f-13-modo')?.value || 'AMBAS';
-      const diaFixo = document.getElementById('f-13-dia')?.value || null;
       const valCustom = document.getElementById('f-13-valor-custom')?.value || null;
       const selecionadas = Array.from(document.querySelectorAll('input[name="chk-emp-13"]:checked')).map(el => el.value);
 
@@ -7404,7 +7411,6 @@ window.ZGestorApp = {
         ano,
         empresaIds: selecionadas,
         modoParcelas,
-        diaFixo,
         valorTotalCustom: valCustom
       });
 
@@ -10579,7 +10585,7 @@ Elabore um Plano de Ação Executivo com 3 prioridades operacionais imediatas e 
 
       if (fTipo !== 'TODOS') {
         const tp = h.tipo_lancamento || 'MENSAL';
-        if (tp !== fTipo) return false;
+        if (tp !== fTipo && !(fTipo === 'DECIMO_TERCEIRO' && h.parcela_decimo)) return false;
       }
 
       if (fStatus === 'PENDENTES') {
