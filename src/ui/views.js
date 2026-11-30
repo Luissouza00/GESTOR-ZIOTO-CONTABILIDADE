@@ -3253,6 +3253,7 @@ window.ZGestorViews = {
             <button onclick="ZGestorApp.gerarGradeCNDs()" class="px-3 py-1.5 rounded-xl bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 font-semibold text-xs flex items-center gap-1.5">
               <i data-lucide="sparkles" class="w-3.5 h-3.5 text-teal-600"></i> Gerar Grade Padrão p/ Empresas
             </button>
+            <button type="button" onclick="ZGestorApp.importarPDFCadastro('cnds')" class="px-4 py-2 rounded-xl bg-teal-700 text-white font-semibold text-xs">Importar PDF</button>
             <button onclick="ZGestorApp.openModalCND()" class="px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs flex items-center gap-1.5 shadow-sm">
               <i data-lucide="plus" class="w-3.5 h-3.5"></i> + Cadastrar / Renovar CND
             </button>
@@ -5680,7 +5681,7 @@ window.ZGestorViews = {
           <div class="zg-auth-footer mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-400">
             <span>ZGestor Enterprise PWA</span>
             <span class="zg-auth-version inline-flex items-center gap-1 font-mono font-semibold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
-              <span class="zg-auth-dot w-1.5 h-1.5 rounded-full bg-emerald-500" style="width:6px;height:6px;"></span> ${window.ZGESTOR_VERSION || 'v1.5.9'}
+              <span class="zg-auth-dot w-1.5 h-1.5 rounded-full bg-emerald-500" style="width:6px;height:6px;"></span> ${window.ZGESTOR_VERSION || 'v1.5.10'}
             </span>
           </div>
         </div>
@@ -6261,6 +6262,7 @@ window.ZGestorViews = {
           </div>
 
           <div class="flex items-center gap-2">
+            <button type="button" onclick="ZGestorApp.importarPDFCadastro('alvaras')" class="px-4 py-2 rounded-xl bg-teal-700 text-white font-semibold text-xs">Importar PDF</button>
             <button
               type="button"
               onclick="ZGestorApp.openModalNovoAlvara()"
