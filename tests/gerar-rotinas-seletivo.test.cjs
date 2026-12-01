@@ -1,0 +1,94 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const path = require('node:path');
+
+const root = path.join(__dirname, '..');
+const script = file => fs.readFileSync(path.join(root, file), 'utf8');
+const storage = () => {
+  const data = new Map();
+  return { getItem: key => data.get(key) ?? null, setItem: (key, value) => data.set(key, String(value)), removeItem: key => data.delete(key) };
+};
+
+function createDbFixture() {
+  const initial = {
+    profiles: [{ id: 'admin', nome: 'Teste', email: 'admin@example.test', senha: 'Teste-47!', cargo: 'ADMIN', departamento: 'TODOS', ativo: true }],
+    empresas: [
+      { id: 'emp-1', razao_social: 'Empresa Um Ltda', nome_fantasia: 'Empresa Um', regime_tributario: 'Simples Nacional', status: 'ATIVA', possui_pro_labore: true, possui_funcionarios: false },
+      { id: 'emp-2', razao_social: 'Empresa Dois Ltda', nome_fantasia: 'Empresa Dois', regime_tributario: 'Lucro Presumido', status: 'ATIVA', possui_pro_labore: true, possui_funcionarios: false }
+    ],
+    modelos_tarefas: [
+      { id: 'mod-cont-1', titulo: 'Conciliação Bancária', departamento: 'CONTABIL', periodicidade: 'MENSAL', dia_prazo_padrao: 15, regimes_aplicaveis: ['Simples Nacional', 'Lucro Presumido'], ativo: true },
+      { id: 'mod-cont-2', titulo: 'Fechamento Contábil', departamento: 'CONTABIL', periodicidade: 'MENSAL', dia_prazo_padrao: 20, regimes_aplicaveis: ['Simples Nacional', 'Lucro Presumido'], ativo: true },
+      { id: 'mod-fisc-1', titulo: 'Apuração PGDAS', departamento: 'FISCAL', periodicidade: 'MENSAL', dia_prazo_padrao: 20, regimes_aplicaveis: ['Simples Nacional'], ativo: true },
+      { id: 'mod-fisc-2', titulo: 'EFD-Contribuições', departamento: 'FISCAL', periodicidade: 'MENSAL', dia_prazo_padrao: 14, regimes_aplicaveis: ['Lucro Presumido'], ativo: true }
+    ],
+    tarefas: [],
+    audit_logs: [],
+    escritorio: {}
+  };
+  const ctx = vm.createContext({
+    console,
+    localStorage: storage(),
+    sessionStorage: storage(),
+    setTimeout: () => 1,
+    clearTimeout() {},
+    Uint8Array,
+    crypto: require('node:crypto').webcrypto,
+    document: { getElementById: () => null },
+    location: { hostname: 'localhost', protocol: 'http:' },
+    ZGESTOR_INITIAL_DB: initial,
+    ZGESTOR_MODELS: { escritorioPadrao: {} }
+  });
+  ctx.window = ctx;
+  vm.runInContext(script('src/lib/dbEngine.js'), ctx, { filename: 'src/lib/dbEngine.js' });
+  const db = ctx.zgestorDB;
+  db.login('admin@example.test', 'Teste-47!');
+  return db;
+}
+
+test('gera somente rotinas contábeis de uma única empresa sem afetar outras empresas ou setores', () => {
+  const db = createDbFixture();
+
+  const previa = db.gerarTarefasCompetencia('01/2026', null, {
+    empresaIds: ['emp-1'],
+    departamentos: ['CONTABIL'],
+    apenasPreview: true
+  });
+  assert.equal(previa, 2);
+  assert.equal(db.data.tarefas.length, 0);
+
+  const criadas = db.gerarTarefasCompetencia('01/2026', null, {
+    empresaIds: ['emp-1'],
+    departamentos: ['CONTABIL']
+  });
+  assert.equal(criadas, 2);
+  assert.equal(db.data.tarefas.length, 2);
+  assert.ok(db.data.tarefas.every(t => t.empresa_id === 'emp-1' && t.departamento === 'CONTABIL' && t.competencia === '01/2026'));
+});
+
+test('gera somente rotinas específicas e filtra por regime tributário quando informado', () => {
+  const db = createDbFixture();
+
+  const criadas = db.gerarTarefasCompetencia('01/2026', null, {
+    departamentos: ['CONTABIL'],
+    modeloIds: ['mod-cont-1'],
+    regimes: ['Lucro Presumido']
+  });
+  assert.equal(criadas, 1);
+  assert.equal(db.data.tarefas.length, 1);
+  assert.equal(db.data.tarefas[0].empresa_id, 'emp-2');
+  assert.equal(db.data.tarefas[0].titulo, 'Conciliação Bancária');
+});
+
+test('chamada padrão sem opções continua gerando todas as rotinas ativas elegíveis', () => {
+  const db = createDbFixture();
+  const criadas = db.gerarTarefasCompetencia('01/2026');
+  assert.ok(criadas >= 6);
+  assert.equal(db.data.tarefas.length, criadas);
+  assert.ok(db.data.tarefas.some(t => t.empresa_id === 'emp-1' && t.departamento === 'CONTABIL'));
+  assert.ok(db.data.tarefas.some(t => t.empresa_id === 'emp-1' && t.departamento === 'FISCAL'));
+  assert.ok(db.data.tarefas.some(t => t.empresa_id === 'emp-2' && t.departamento === 'CONTABIL'));
+  assert.ok(db.data.tarefas.some(t => t.empresa_id === 'emp-2' && t.departamento === 'FISCAL'));
+});

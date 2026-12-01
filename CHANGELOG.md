@@ -5,6 +5,22 @@ O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.
 
 ---
 
+## [1.5.7] - 2026-11-30
+
+### Corrigido
+- Sincronização usa uma fila persistente de alterações locais; downloads não descartam ajustes pendentes nem os tratam como enviados.
+- Leituras e envios são serializados, e cada confirmação corresponde ao conteúdo efetivamente enviado. Edições feitas durante uma requisição aguardam nova confirmação.
+- Exclusões só são confirmadas quando o banco aceita a operação; falhas e recarregamentos preservam a fila.
+- Navegadores consultam atualizações a cada 15 segundos quando a tela está livre, ao recuperar conexão e ao voltar ao sistema.
+- Cabeçalho informa se os dados foram confirmados na nuvem, estão pendentes ou permanecem apenas no aparelho.
+- Recibos individuais, selecionados e em lote combinam o mensal e a parcela do 13º da mesma empresa/competência, discriminando valores e abatendo pagamentos, sem alterar os lançamentos originais.
+
+### Validação
+- 28 verificações existentes e 21 novos testes com dados fictícios e dois navegadores simulados, sem acesso ao banco oficial.
+- Instruções de atualização, limitações e pendência de segurança em `docs/atualizacao-honorarios-1.5.7.md`.
+
+---
+
 ## [1.4.0] - 2026-11-24
 
 ### Adicionado & Melhorado

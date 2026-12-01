@@ -97,7 +97,7 @@ window.ZGestorApp = {
     } catch (_) {}
 
     const db = window.zgestorDB;
-    if (db.data.empresas && db.data.empresas.length > 0) {
+    if (!db.supabaseConnected && db.data.empresas && db.data.empresas.length > 0) {
       db.sincronizarSaldosAnterioresHonorarios(this.state.competencia);
       db.sincronizarPendenciasParcelamento(this.state.competencia);
     }
@@ -144,14 +144,21 @@ window.ZGestorApp = {
     this.renderAll();
     const executarAutoSyncNuvem = () => {
       if (!db.supabaseConnected || db.supabaseConfig?.autoSync === false) return;
-      if (db.statusNuvem === 'SINCRONIZANDO' || db._cloudSyncTimer) return;
+      if (db._pushInFlight || db._syncInFlight || db._cloudSyncTimer) return;
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       const modalAberto = Boolean(document.getElementById('modal-root')?.innerHTML?.trim());
       const tagAtiva = document.activeElement?.tagName;
       const digitando = tagAtiva === 'INPUT' || tagAtiva === 'TEXTAREA' || tagAtiva === 'SELECT';
-      if (modalAberto || digitando) return;
-      db.syncFromSupabase().then(res => {
-        if (res && res.ok && res.atualizado) {
+      if (modalAberto || digitando || document.getElementById('form-cadastro-escritorio')?.dataset.editando) return;
+      const atualizar = async () => {
+        if (db.hasPendingCloudChanges()) {
+          const envio = await db.pushToSupabase({ silent: true });
+          if (!envio.ok) return envio;
+        }
+        return db.syncFromSupabase();
+      };
+      atualizar().then(res => {
+        if (res && res.ok && res.atualizado && !document.getElementById('form-cadastro-escritorio')?.dataset.editando) {
           db.sincronizarSaldosAnterioresHonorarios(this.state.competencia);
           db.sincronizarPendenciasParcelamento(this.state.competencia);
           this.renderAll();
@@ -163,15 +170,22 @@ window.ZGestorApp = {
         if (res && res.ok) {
           db.sincronizarSaldosAnterioresHonorarios(this.state.competencia);
           db.sincronizarPendenciasParcelamento(this.state.competencia);
-          if (res.atualizado) this.renderAll();
+          if (res.atualizado && !document.getElementById('form-cadastro-escritorio')?.dataset.editando) this.renderAll();
         }
       }).catch(() => {});
     }
     if (this._autoSyncInterval) clearInterval(this._autoSyncInterval);
-    this._autoSyncInterval = setInterval(executarAutoSyncNuvem, 90000);
+    this._autoSyncInterval = setInterval(executarAutoSyncNuvem, 15000);
     if (typeof window !== 'undefined' && window.addEventListener && !this._autoSyncFocusBound) {
       this._autoSyncFocusBound = true;
       window.addEventListener('focus', executarAutoSyncNuvem);
+      window.addEventListener('online', executarAutoSyncNuvem);
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') executarAutoSyncNuvem();
+        else if (db.supabaseConnected && db.supabaseConfig?.autoSync !== false && db.hasPendingCloudChanges()) {
+          db.pushToSupabase({ silent: true }).catch(() => {});
+        }
+      });
     }
   },
 
@@ -774,7 +788,7 @@ window.ZGestorApp = {
     const q = String(termo || '').toLowerCase().trim();
     const qNum = q.replace(/\D/g, '');
 
-    let lista = db.data.empresas || [];
+    let lista = db.data.empresas.filter(e => !e.cadastro_excluido);
     if (q) {
       lista = lista.filter(e => {
         const cod = String(e.codigo_interno || '').replace(/^#+/, '').toLowerCase();
@@ -1096,7 +1110,7 @@ window.ZGestorApp = {
     const toggleBtnEl = document.getElementById('sidebar-toggle-btn');
     const versionEl = document.getElementById('sidebar-system-version');
     const versionCollapsedEl = document.getElementById('sidebar-collapsed-version');
-    const versaoAtual = window.ZGESTOR_VERSION || 'v1.5.6';
+    const versaoAtual = window.ZGESTOR_VERSION || 'v1.5.11';
 
     if (versionEl) versionEl.textContent = versaoAtual;
     if (versionCollapsedEl) {
@@ -1447,6 +1461,7 @@ window.ZGestorApp = {
             <span class="sm:hidden">Hub</span>
           </button>
           <!-- SELETOR DE COMPETÊNCIA EM FORMATO DE CALENDÁRIO DE MESES -->
+          <span id="cloud-save-status" role="status" aria-live="polite" class="text-[11px] font-semibold text-slate-600">${escapeHtml(db.getCloudSyncLabel())}</span>
           <div id="competencia-calendar-wrapper" class="relative flex items-center gap-1 bg-indigo-50 p-1 rounded-xl border border-indigo-200 shadow-xs">
             <button
               type="button"
@@ -1553,7 +1568,7 @@ window.ZGestorApp = {
             <span>Tela: ${this.obterRotuloEscalaVisualizacao()}</span>
           </button>
           <span class="hidden lg:inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-100 text-slate-600 border border-slate-200 font-mono font-bold text-[10.5px]" title="Versão ativa do ZGestor">
-            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> ${window.ZGESTOR_VERSION || 'v1.5.6'}
+            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> ${window.ZGESTOR_VERSION || 'v1.5.11'}
           </span>
         </div>
 
@@ -2228,15 +2243,378 @@ window.ZGestorApp = {
   },
 
   gerarTarefasMesAtual() {
-    const comp = this.state.competencia;
-    const sub = window.zgestorDB.obterMesSubsequente(comp);
-    const qtd = window.zgestorDB.gerarTarefasCompetencia(comp);
-    if (qtd > 0) {
-      this.showToast(`${qtd} novas tarefas da competência ${comp} geradas respeitando o regime tributário (prazo em ${sub.label})!`, 'success');
+    this.openModalGerarRotinas();
+  },
+
+  _obterOpcoesGerarRotinasModal() {
+    const st = this._gerarRotinasModalState;
+    if (!st) return null;
+    if (st.modoEmpresas === 'SELECIONADAS' && (!st.empresaIds || st.empresaIds.length === 0)) {
+      return { invalido: 'Selecione ao menos uma empresa.' };
+    }
+    if (!st.departamentos || st.departamentos.length === 0) {
+      return { invalido: 'Selecione ao menos um setor/departamento.' };
+    }
+    if (!st.modeloIds || st.modeloIds.length === 0) {
+      return { invalido: 'Selecione ao menos uma rotina/obrigação.' };
+    }
+    return {
+      empresaIds: st.modoEmpresas === 'SELECIONADAS' ? [...st.empresaIds] : null,
+      departamentos: [...st.departamentos],
+      regimes: st.modoEmpresas === 'TODAS' && st.regime && st.regime !== 'TODOS' ? [st.regime] : null,
+      modeloIds: [...st.modeloIds]
+    };
+  },
+
+  _atualizarUIGerarRotinas() {
+    const st = this._gerarRotinasModalState;
+    const db = window.zgestorDB;
+    const V = window.ZGestorViews;
+    if (!st || !db || !V) return;
+
+    // 1. Atualiza lista de empresas (se modo SELECIONADAS)
+    const wrapEmp = document.getElementById('gerar-rotinas-wrap-empresas');
+    if (wrapEmp) {
+      wrapEmp.classList.toggle('hidden', st.modoEmpresas !== 'SELECIONADAS');
+    }
+    const wrapReg = document.getElementById('gerar-rotinas-wrap-regime');
+    if (wrapReg) {
+      wrapReg.classList.toggle('hidden', st.modoEmpresas !== 'TODAS');
+    }
+
+    const listaEmpEl = document.getElementById('gerar-rotinas-empresas-lista');
+    if (listaEmpEl) {
+      const empresasAtivas = db.data.empresas
+        .filter(e => e.status === 'ATIVA' || e.status === 'EM_ONBOARDING')
+        .sort((a, b) => String(V.codLimpo(a.codigo_interno) || '').localeCompare(String(V.codLimpo(b.codigo_interno) || ''), 'pt-BR', { numeric: true }) || (a.nome_fantasia || '').localeCompare(b.nome_fantasia || ''));
+      const q = (st.buscaEmpresa || '').toLowerCase().trim();
+      const filtradas = q
+        ? empresasAtivas.filter(e => `${e.codigo_interno || ''} ${e.nome_fantasia || ''} ${e.razao_social || ''} ${e.cnpj || ''}`.toLowerCase().includes(q))
+        : empresasAtivas;
+      const selSet = new Set(st.empresaIds || []);
+
+      listaEmpEl.innerHTML = filtradas.length === 0
+        ? '<div class="text-center py-4 text-slate-400">Nenhuma empresa encontrada para essa busca.</div>'
+        : filtradas.map(e => {
+            const checked = selSet.has(e.id);
+            const cod = V.codLimpo(e.codigo_interno);
+            return `
+              <label class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border cursor-pointer transition ${checked ? 'bg-indigo-50 border-indigo-300 text-indigo-950' : 'bg-white border-slate-200 hover:bg-slate-50 text-slate-700'}">
+                <span class="flex items-center gap-2 min-w-0">
+                  <input type="checkbox" ${checked ? 'checked' : ''} onchange="ZGestorApp.toggleEmpresaGerarRotinas('${e.id}', this.checked)" class="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500" />
+                  <span class="truncate font-semibold">${cod ? `<span class="font-mono text-[10px] px-1 py-0.5 rounded bg-slate-100 text-slate-700 mr-1">${V.escapeHtml(cod)}</span>` : ''}${V.escapeHtml(e.nome_fantasia || e.razao_social)}</span>
+                </span>
+                <span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 shrink-0">${V.escapeHtml(e.regime_tributario || '')}</span>
+              </label>
+            `;
+          }).join('');
+    }
+
+    // 2. Atualiza botões de departamentos
+    document.querySelectorAll('[data-gerar-dept]').forEach(btn => {
+      const dep = btn.getAttribute('data-gerar-dept');
+      const ativo = (st.departamentos || []).includes(dep);
+      btn.className = `px-2.5 py-1.5 rounded-xl font-bold text-xs border transition cursor-pointer flex items-center gap-1.5 ${ativo ? 'bg-indigo-600 text-white border-indigo-700 shadow-xs' : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'}`;
+    });
+
+    // 3. Atualiza lista de rotinas disponíveis para os departamentos selecionados
+    const listaModEl = document.getElementById('gerar-rotinas-modelos-lista');
+    if (listaModEl) {
+      const deptsSet = new Set(st.departamentos || []);
+      const modelosAtivos = db.getModelosTarefas().filter(m => m.ativo && deptsSet.has(m.departamento));
+      const modSelSet = new Set(st.modeloIds || []);
+
+      if (modelosAtivos.length === 0) {
+        listaModEl.innerHTML = `
+          <div class="text-center py-4 text-slate-500 space-y-1">
+            <div>Nenhuma rotina ativa nos setores selecionados.</div>
+            <div class="text-[11px] text-slate-400">Você pode ativar ou criar modelos na aba <strong>Definir Rotinas</strong>.</div>
+          </div>
+        `;
+      } else {
+        listaModEl.innerHTML = modelosAtivos.map(m => {
+          const checked = modSelSet.has(m.id);
+          const per = m.periodicidade || 'MENSAL';
+          return `
+            <label class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border cursor-pointer transition ${checked ? 'bg-emerald-50/70 border-emerald-300 text-slate-900' : 'bg-white border-slate-200 hover:bg-slate-50 text-slate-600'}">
+              <span class="flex items-center gap-2 min-w-0">
+                <input type="checkbox" ${checked ? 'checked' : ''} onchange="ZGestorApp.toggleModeloGerarRotinas('${m.id}', this.checked)" class="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500" />
+                <span class="truncate font-semibold">${V.escapeHtml(m.titulo)}</span>
+              </span>
+              <span class="flex items-center gap-1.5 shrink-0">
+                ${V.deptBadge(m.departamento)}
+                <span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">${per} • Dia ${m.dia_prazo_padrao}</span>
+              </span>
+            </label>
+          `;
+        }).join('');
+      }
+    }
+
+    // 4. Atualiza prévia de quantas tarefas serão geradas
+    const previewEl = document.getElementById('gerar-rotinas-preview-box');
+    const btnConfirmar = document.getElementById('btn-confirmar-gerar-rotinas');
+    const opts = this._obterOpcoesGerarRotinasModal();
+    if (previewEl) {
+      if (opts && opts.invalido) {
+        previewEl.className = 'p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-semibold';
+        previewEl.textContent = opts.invalido;
+        if (btnConfirmar) btnConfirmar.disabled = true;
+      } else {
+        const qtdPrevista = db.gerarTarefasCompetencia(st.comp, null, { ...opts, apenasPreview: true });
+        if (qtdPrevista > 0) {
+          previewEl.className = 'p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs font-semibold';
+          previewEl.innerHTML = `Serão geradas <strong>${qtdPrevista}</strong> nova(s) tarefa(s) na competência <strong>${V.escapeHtml(st.comp)}</strong>.`;
+        } else {
+          previewEl.className = 'p-3 rounded-xl bg-slate-50 border border-slate-200 text-slate-600 text-xs font-semibold';
+          previewEl.textContent = `Nenhuma nova tarefa pendente para gerar em ${st.comp} com os filtros selecionados (já existem ou não se aplicam ao regime/I.E.).`;
+        }
+        if (btnConfirmar) btnConfirmar.disabled = false;
+      }
+    }
+  },
+
+  setModoEmpresasGerarRotinas(modo) {
+    if (!this._gerarRotinasModalState) return;
+    this._gerarRotinasModalState.modoEmpresas = modo;
+    this._atualizarUIGerarRotinas();
+  },
+
+  setBuscaEmpresaGerarRotinas(valor) {
+    if (!this._gerarRotinasModalState) return;
+    this._gerarRotinasModalState.buscaEmpresa = valor || '';
+    this._atualizarUIGerarRotinas();
+  },
+
+  toggleEmpresaGerarRotinas(empresaId, marcada) {
+    const st = this._gerarRotinasModalState;
+    if (!st) return;
+    const set = new Set(st.empresaIds || []);
+    if (marcada) set.add(empresaId);
+    else set.delete(empresaId);
+    st.empresaIds = [...set];
+    this._atualizarUIGerarRotinas();
+  },
+
+  setRegimeGerarRotinas(regime) {
+    if (!this._gerarRotinasModalState) return;
+    this._gerarRotinasModalState.regime = regime || 'TODOS';
+    this._atualizarUIGerarRotinas();
+  },
+
+  toggleDeptGerarRotinas(dept) {
+    const st = this._gerarRotinasModalState;
+    const db = window.zgestorDB;
+    if (!st || !db) return;
+    const set = new Set(st.departamentos || []);
+    const modSet = new Set(st.modeloIds || []);
+    const modelosDept = db.getModelosTarefas().filter(m => m.ativo && m.departamento === dept);
+    if (set.has(dept)) {
+      set.delete(dept);
+      modelosDept.forEach(m => modSet.delete(m.id));
     } else {
-      this.showToast(`Todas as tarefas mensais padrão da competência ${comp} já foram geradas.`, 'info');
+      set.add(dept);
+      modelosDept.forEach(m => modSet.add(m.id));
+    }
+    st.departamentos = [...set];
+    st.modeloIds = [...modSet];
+    this._atualizarUIGerarRotinas();
+  },
+
+  selecionarTodosDeptsGerarRotinas(marcar) {
+    const st = this._gerarRotinasModalState;
+    const db = window.zgestorDB;
+    if (!st || !db) return;
+    if (marcar) {
+      st.departamentos = ['FISCAL', 'CONTABIL', 'PESSOAL', 'FINANCEIRO', 'SOCIETARIO'];
+      st.modeloIds = db.getModelosTarefas().filter(m => m.ativo).map(m => m.id);
+    } else {
+      st.departamentos = [];
+      st.modeloIds = [];
+    }
+    this._atualizarUIGerarRotinas();
+  },
+
+  toggleModeloGerarRotinas(modeloId, marcada) {
+    const st = this._gerarRotinasModalState;
+    if (!st) return;
+    const set = new Set(st.modeloIds || []);
+    if (marcada) set.add(modeloId);
+    else set.delete(modeloId);
+    st.modeloIds = [...set];
+    this._atualizarUIGerarRotinas();
+  },
+
+  selecionarTodosModelosGerarRotinas(marcar) {
+    const st = this._gerarRotinasModalState;
+    const db = window.zgestorDB;
+    if (!st || !db) return;
+    const deptsSet = new Set(st.departamentos || []);
+    if (marcar) {
+      st.modeloIds = db.getModelosTarefas().filter(m => m.ativo && deptsSet.has(m.departamento)).map(m => m.id);
+    } else {
+      st.modeloIds = [];
+    }
+    this._atualizarUIGerarRotinas();
+  },
+
+  confirmarGerarRotinasModal() {
+    const st = this._gerarRotinasModalState;
+    const db = window.zgestorDB;
+    if (!st || !db) return;
+    const opts = this._obterOpcoesGerarRotinasModal();
+    if (opts && opts.invalido) {
+      this.showToast(opts.invalido, 'warning');
+      return;
+    }
+    const sub = db.obterMesSubsequente(st.comp);
+    const qtd = db.gerarTarefasCompetencia(st.comp, null, opts);
+    this.closeModal();
+    this._gerarRotinasModalState = null;
+    if (qtd > 0) {
+      this.showToast(`${qtd} nova(s) tarefa(s) da competência ${st.comp} geradas (prazo em ${sub.label})!`, 'success');
+    } else {
+      this.showToast(`Nenhuma nova tarefa gerada: as rotinas selecionadas já existem para ${st.comp} ou não se aplicam.`, 'info');
     }
     this.renderAll();
+  },
+
+  openModalGerarRotinas() {
+    const db = window.zgestorDB;
+    const V = window.ZGestorViews;
+    const modal = document.getElementById('modal-root');
+    if (!db || !V || !modal) return;
+
+    const comp = this.state.competencia;
+    const sub = db.obterMesSubsequente(comp);
+    const todosDepts = ['FISCAL', 'CONTABIL', 'PESSOAL', 'FINANCEIRO', 'SOCIETARIO'];
+    const deptFiltroTela = this.state.filtroTarefaDept && this.state.filtroTarefaDept !== 'TODOS'
+      ? [this.state.filtroTarefaDept]
+      : todosDepts;
+    const empFiltroTela = this.state.filtroTarefaCliente && this.state.filtroTarefaCliente !== 'TODOS'
+      ? this.state.filtroTarefaCliente
+      : null;
+    const regimeFiltroTela = this.state.filtroEmpresaRegime && this.state.filtroEmpresaRegime !== 'TODOS'
+      ? this.state.filtroEmpresaRegime
+      : 'TODOS';
+
+    const deptSetInit = new Set(deptFiltroTela);
+    const modelosIniciais = db.getModelosTarefas()
+      .filter(m => m.ativo && deptSetInit.has(m.departamento))
+      .map(m => m.id);
+
+    this._gerarRotinasModalState = {
+      comp,
+      modoEmpresas: empFiltroTela ? 'SELECIONADAS' : 'TODAS',
+      empresaIds: empFiltroTela ? [empFiltroTela] : [],
+      buscaEmpresa: '',
+      departamentos: deptFiltroTela,
+      regime: regimeFiltroTela,
+      modeloIds: modelosIniciais
+    };
+
+    const totalEmpresasAtivas = db.data.empresas.filter(e => e.status === 'ATIVA' || e.status === 'EM_ONBOARDING').length;
+    const todosRegimes = (window.ZGESTOR_MODELS && window.ZGESTOR_MODELS.regimesTributarios) || [
+      'Simples Nacional', 'Lucro Presumido', 'Lucro Real', 'MEI', 'Pessoa Física (Doméstica)', 'Imune/Isenta'
+    ];
+    const deptsLabels = [
+      { id: 'FISCAL', label: 'Fiscal' },
+      { id: 'CONTABIL', label: 'Contábil' },
+      { id: 'PESSOAL', label: 'Pessoal (DP)' },
+      { id: 'FINANCEIRO', label: 'Financeiro' },
+      { id: 'SOCIETARIO', label: 'Societário' }
+    ];
+
+    modal.innerHTML = `
+      <div class="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl max-w-3xl w-full p-6 shadow-2xl border border-slate-200 max-h-[92vh] overflow-y-auto space-y-4">
+          <div class="flex items-center justify-between pb-3 border-b border-slate-200">
+            <div>
+              <h3 class="text-base font-bold text-slate-900">Gerar Rotinas — Competência ${V.escapeHtml(comp)}</h3>
+              <p class="text-xs text-slate-500">Escolha gerar para todas as empresas/setores ou apenas para uma empresa, setor ou rotina específica (entrega em ${V.escapeHtml(sub.label)}).</p>
+            </div>
+            <button type="button" onclick="ZGestorApp.closeModal()" class="text-slate-400 hover:text-slate-600 text-xl font-bold cursor-pointer">×</button>
+          </div>
+
+          <div class="space-y-4 text-xs">
+            <!-- 1. EMPRESAS -->
+            <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
+              <div class="font-bold text-slate-800">1. Quais empresas?</div>
+              <div class="flex flex-wrap gap-2">
+                <label class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-slate-300 cursor-pointer font-semibold">
+                  <input type="radio" name="gerar-modo-emp" value="TODAS" ${!empFiltroTela ? 'checked' : ''} onchange="ZGestorApp.setModoEmpresasGerarRotinas('TODAS')" class="text-indigo-600" />
+                  <span>Todas as empresas ativas (${totalEmpresasAtivas})</span>
+                </label>
+                <label class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-slate-300 cursor-pointer font-semibold">
+                  <input type="radio" name="gerar-modo-emp" value="SELECIONADAS" ${empFiltroTela ? 'checked' : ''} onchange="ZGestorApp.setModoEmpresasGerarRotinas('SELECIONADAS')" class="text-indigo-600" />
+                  <span>Somente empresa(s) específica(s)</span>
+                </label>
+              </div>
+
+              <div id="gerar-rotinas-wrap-regime" class="${empFiltroTela ? 'hidden' : ''} pt-1">
+                <label class="block text-[11px] font-bold text-slate-600 mb-1">Filtrar por Regime Tributário (opcional)</label>
+                <select onchange="ZGestorApp.setRegimeGerarRotinas(this.value)" class="w-full sm:w-72 rounded-xl border border-slate-300 bg-white px-3 py-1.5 font-semibold text-slate-800">
+                  <option value="TODOS" ${regimeFiltroTela === 'TODOS' ? 'selected' : ''}>Todos os Regimes</option>
+                  ${todosRegimes.map(r => `<option value="${V.escapeHtml(r)}" ${regimeFiltroTela === r ? 'selected' : ''}>${V.escapeHtml(r)}</option>`).join('')}
+                </select>
+              </div>
+
+              <div id="gerar-rotinas-wrap-empresas" class="${empFiltroTela ? '' : 'hidden'} space-y-2 pt-1">
+                <input
+                  type="text"
+                  placeholder="Buscar empresa por código, nome ou CNPJ..."
+                  oninput="ZGestorApp.setBuscaEmpresaGerarRotinas(this.value)"
+                  class="w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs focus:outline-none focus:border-indigo-500"
+                />
+                <div id="gerar-rotinas-empresas-lista" class="max-h-44 overflow-y-auto space-y-1 pr-1"></div>
+              </div>
+            </div>
+
+            <!-- 2. SETORES / DEPARTAMENTOS -->
+            <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+              <div class="flex items-center justify-between gap-2">
+                <span class="font-bold text-slate-800">2. Quais setores / departamentos?</span>
+                <div class="flex items-center gap-2 text-[11px]">
+                  <button type="button" onclick="ZGestorApp.selecionarTodosDeptsGerarRotinas(true)" class="font-bold text-indigo-600 hover:underline cursor-pointer">Todos</button>
+                  <span class="text-slate-300">|</span>
+                  <button type="button" onclick="ZGestorApp.selecionarTodosDeptsGerarRotinas(false)" class="font-bold text-slate-500 hover:underline cursor-pointer">Limpar</button>
+                </div>
+              </div>
+              <div class="flex flex-wrap gap-1.5">
+                ${deptsLabels.map(d => `
+                  <button type="button" data-gerar-dept="${d.id}" onclick="ZGestorApp.toggleDeptGerarRotinas('${d.id}')">
+                    <span>${d.label}</span>
+                  </button>
+                `).join('')}
+              </div>
+            </div>
+
+            <!-- 3. ROTINAS ESPECÍFICAS -->
+            <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+              <div class="flex items-center justify-between gap-2">
+                <span class="font-bold text-slate-800">3. Quais rotinas / obrigações?</span>
+                <div class="flex items-center gap-2 text-[11px]">
+                  <button type="button" onclick="ZGestorApp.selecionarTodosModelosGerarRotinas(true)" class="font-bold text-indigo-600 hover:underline cursor-pointer">Marcar todas</button>
+                  <span class="text-slate-300">|</span>
+                  <button type="button" onclick="ZGestorApp.selecionarTodosModelosGerarRotinas(false)" class="font-bold text-slate-500 hover:underline cursor-pointer">Desmarcar todas</button>
+                </div>
+              </div>
+              <div id="gerar-rotinas-modelos-lista" class="max-h-48 overflow-y-auto space-y-1 pr-1"></div>
+            </div>
+
+            <!-- PRÉVIA -->
+            <div id="gerar-rotinas-preview-box"></div>
+          </div>
+
+          <div class="flex items-center justify-end gap-2 pt-3 border-t border-slate-200">
+            <button type="button" onclick="ZGestorApp.closeModal()" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs cursor-pointer">Cancelar</button>
+            <button id="btn-confirmar-gerar-rotinas" type="button" onclick="ZGestorApp.confirmarGerarRotinasModal()" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white font-bold text-xs shadow-sm cursor-pointer">Gerar Rotinas Selecionadas</button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    this._atualizarUIGerarRotinas();
   },
 
   gerarGuiasImpostosMesAtual() {
@@ -2957,7 +3335,7 @@ window.ZGestorApp = {
     const tNumerico = t.replace(/\D/g, '');
     const fCliente = this.state.filtroTarefaCliente || 'TODOS';
 
-    let empresas = db.data.empresas;
+    let empresas = db.data.empresas.filter(e => !e.cadastro_excluido);
     if (t) {
       empresas = empresas.filter(e => {
         const cod = (e.codigo_interno || '').toLowerCase();
@@ -4463,7 +4841,7 @@ window.ZGestorApp = {
 
   abrirModalGerarGradeCNDs() {
     const db = window.zgestorDB;
-    const empresas = db.data.empresas || [];
+    const empresas = db.data.empresas.filter(e => !e.cadastro_excluido);
     const modal = document.getElementById('modal-root');
     if (!modal) return;
 
@@ -4677,6 +5055,15 @@ window.ZGestorApp = {
         </div>
       </div>
     `;
+  },
+
+  async importarPDFCadastro(modulo) {
+    try {
+      const { abrirImportacao } = await import('./lib/importarDocumento.mjs?v=1.5.11');
+      abrirImportacao(modulo);
+    } catch (err) {
+      this.showToast('Não foi possível abrir o leitor de PDFs. Recarregue a página e tente novamente.', 'error');
+    }
   },
 
   handleCNDPDFSelected(e) {
@@ -5473,7 +5860,7 @@ window.ZGestorApp = {
   handleLoteGuiasSelected(files) {
     if (!files || files.length === 0) return;
     const db = window.zgestorDB;
-    const empresas = db.data.empresas || [];
+    const empresas = db.data.empresas.filter(e => !e.cadastro_excluido);
     const compPadrao = this.state.competencia || (db.data && db.data.competencia_ativa) || '10/2026';
     const permitidos = ['.pdf', '.xml', '.xlsx', '.xls', '.csv', '.png', '.jpg', '.jpeg'];
 
@@ -6601,67 +6988,75 @@ window.ZGestorApp = {
     const db = window.zgestorDB;
     const atual = db.getEscritorioConfig();
 
+    const campoEditado = id => {
+      const campo = document.getElementById(id);
+      if (!campo) return undefined;
+      const inicial = campo.tagName === 'SELECT'
+        ? Array.from(campo.options).find(opcao => opcao.defaultSelected)?.value ?? campo.options[0]?.value
+        : campo.defaultValue;
+      return campo.value !== inicial ? campo.value : undefined;
+    };
     const dadosAtualizados = {
       ...atual,
-      marca_titulo: (document.getElementById('f-esc-marca-titulo')?.value || atual.marca_titulo || 'ZIOTO').trim(),
-      marca_subtitulo: (document.getElementById('f-esc-marca-subtitulo')?.value || atual.marca_subtitulo || 'CONTABILIDADE').trim(),
-      razao_social: (document.getElementById('f-esc-razao')?.value || atual.razao_social || atual.nome_escritorio).trim(),
-      nome_escritorio: (document.getElementById('f-esc-razao')?.value || atual.razao_social || atual.nome_escritorio).trim(),
-      nome_fantasia: (document.getElementById('f-esc-fantasia')?.value || atual.nome_fantasia || 'ZIOTO CONTABILIDADE').trim(),
-      cnpj_escritorio: (document.getElementById('f-esc-cnpj')?.value || atual.cnpj_escritorio).trim(),
-      crc_escritorio: (document.getElementById('f-esc-crc')?.value || atual.crc_escritorio).trim(),
-      cep: (document.getElementById('f-esc-cep')?.value || atual.cep || '').trim(),
-      logradouro: (document.getElementById('f-esc-logradouro')?.value || atual.logradouro || '').trim(),
+      marca_titulo: (campoEditado('f-esc-marca-titulo') ?? atual.marca_titulo ?? 'ZIOTO').trim(),
+      marca_subtitulo: (campoEditado('f-esc-marca-subtitulo') ?? atual.marca_subtitulo ?? 'CONTABILIDADE').trim(),
+      razao_social: (campoEditado('f-esc-razao') ?? atual.razao_social ?? atual.nome_escritorio ?? '').trim(),
+      nome_escritorio: (campoEditado('f-esc-razao') ?? atual.razao_social ?? atual.nome_escritorio ?? '').trim(),
+      nome_fantasia: (campoEditado('f-esc-fantasia') ?? atual.nome_fantasia ?? '').trim(),
+      cnpj_escritorio: (campoEditado('f-esc-cnpj') ?? atual.cnpj_escritorio ?? '').trim(),
+      crc_escritorio: (campoEditado('f-esc-crc') ?? atual.crc_escritorio ?? '').trim(),
+      cep: (campoEditado('f-esc-cep') ?? atual.cep ?? '').trim(),
+      logradouro: (campoEditado('f-esc-logradouro') ?? atual.logradouro ?? '').trim(),
       endereco_escritorio: [
-        (document.getElementById('f-esc-logradouro')?.value || atual.logradouro || atual.endereco_escritorio || '').trim(),
-        (document.getElementById('f-esc-numero')?.value || atual.numero || '').trim() ? `nº ${(document.getElementById('f-esc-numero')?.value || atual.numero || '').trim()}` : '',
-        (document.getElementById('f-esc-comp')?.value || atual.complemento || '').trim(),
-        (document.getElementById('f-esc-bairro')?.value || atual.bairro || '').trim()
+        (campoEditado('f-esc-logradouro') ?? atual.logradouro ?? atual.endereco_escritorio ?? '').trim(),
+        (campoEditado('f-esc-numero') ?? atual.numero ?? '').trim() ? `nº ${(campoEditado('f-esc-numero') ?? atual.numero ?? '').trim()}` : '',
+        (campoEditado('f-esc-comp') ?? atual.complemento ?? '').trim(),
+        (campoEditado('f-esc-bairro') ?? atual.bairro ?? '').trim()
       ].filter(Boolean).join(', '),
-      numero: (document.getElementById('f-esc-numero')?.value || atual.numero || '').trim(),
-      complemento: (document.getElementById('f-esc-comp')?.value || atual.complemento || '').trim(),
-      bairro: (document.getElementById('f-esc-bairro')?.value || atual.bairro || '').trim(),
-      municipio: (document.getElementById('f-esc-municipio')?.value || atual.municipio || '').trim(),
-      uf: (document.getElementById('f-esc-uf')?.value || atual.uf || 'SP').trim().toUpperCase(),
-      cidade_uf: `${document.getElementById('f-esc-municipio')?.value || atual.municipio || ''}/${document.getElementById('f-esc-uf')?.value || atual.uf || ''}`,
-      telefone_escritorio: (document.getElementById('f-esc-tel')?.value || atual.telefone_escritorio || '').trim(),
-      whatsapp_escritorio: (document.getElementById('f-esc-whatsapp')?.value || atual.whatsapp_escritorio || '').trim(),
-      email_escritorio: (document.getElementById('f-esc-email')?.value || atual.email_escritorio || '').trim(),
-      email_financeiro: (document.getElementById('f-esc-email-fin')?.value || atual.email_financeiro || '').trim(),
-      mensagem_recibo: (document.getElementById('f-esc-msg')?.value || atual.mensagem_recibo || '').trim(),
+      numero: (campoEditado('f-esc-numero') ?? atual.numero ?? '').trim(),
+      complemento: (campoEditado('f-esc-comp') ?? atual.complemento ?? '').trim(),
+      bairro: (campoEditado('f-esc-bairro') ?? atual.bairro ?? '').trim(),
+      municipio: (campoEditado('f-esc-municipio') ?? atual.municipio ?? '').trim(),
+      uf: (campoEditado('f-esc-uf') ?? atual.uf ?? '').trim().toUpperCase(),
+      cidade_uf: `${campoEditado('f-esc-municipio') ?? atual.municipio ?? ''}/${campoEditado('f-esc-uf') ?? atual.uf ?? ''}`,
+      telefone_escritorio: (campoEditado('f-esc-tel') ?? atual.telefone_escritorio ?? '').trim(),
+      whatsapp_escritorio: (campoEditado('f-esc-whatsapp') ?? atual.whatsapp_escritorio ?? '').trim(),
+      email_escritorio: (campoEditado('f-esc-email') ?? atual.email_escritorio ?? '').trim(),
+      email_financeiro: (campoEditado('f-esc-email-fin') ?? atual.email_financeiro ?? '').trim(),
+      mensagem_recibo: (campoEditado('f-esc-msg') ?? atual.mensagem_recibo ?? '').trim(),
       
       pix_principal: {
         ...(atual.pix_principal || {}),
-        nome: (document.getElementById('f-p1-nome')?.value || atual.pix_principal?.nome || 'Conta PJ Principal').trim(),
-        banco: (document.getElementById('f-p1-banco')?.value || atual.pix_principal?.banco || 'Itaú Unibanco').trim(),
-        tipo_chave: document.getElementById('f-p1-tipo')?.value || atual.pix_principal?.tipo_chave || 'CNPJ',
-        chave_pix: (document.getElementById('f-p1-chave')?.value || atual.pix_principal?.chave_pix || '').trim(),
-        favorecido: (document.getElementById('f-p1-fav')?.value || atual.pix_principal?.favorecido || '').trim(),
+        nome: (campoEditado('f-p1-nome') ?? atual.pix_principal?.nome ?? 'Conta PJ Principal').trim(),
+        banco: (campoEditado('f-p1-banco') ?? atual.pix_principal?.banco ?? '').trim(),
+        tipo_chave: campoEditado('f-p1-tipo') ?? atual.pix_principal?.tipo_chave ?? 'CNPJ',
+        chave_pix: (campoEditado('f-p1-chave') ?? atual.pix_principal?.chave_pix ?? '').trim(),
+        favorecido: (campoEditado('f-p1-fav') ?? atual.pix_principal?.favorecido ?? '').trim(),
         qrcode_img: atual.pix_principal?.qrcode_img || ''
       },
       pix_secundario: {
         ...(atual.pix_secundario || {}),
-        nome: (document.getElementById('f-p2-nome')?.value || atual.pix_secundario?.nome || 'Conta PJ Secundária').trim(),
-        banco: (document.getElementById('f-p2-banco')?.value || atual.pix_secundario?.banco || 'Banco Inter').trim(),
-        tipo_chave: document.getElementById('f-p2-tipo')?.value || atual.pix_secundario?.tipo_chave || 'CNPJ',
-        chave_pix: (document.getElementById('f-p2-chave')?.value || atual.pix_secundario?.chave_pix || '').trim(),
-        favorecido: (document.getElementById('f-p2-fav')?.value || atual.pix_secundario?.favorecido || '').trim(),
+        nome: (campoEditado('f-p2-nome') ?? atual.pix_secundario?.nome ?? 'Conta PJ Secundária').trim(),
+        banco: (campoEditado('f-p2-banco') ?? atual.pix_secundario?.banco ?? '').trim(),
+        tipo_chave: campoEditado('f-p2-tipo') ?? atual.pix_secundario?.tipo_chave ?? 'CNPJ',
+        chave_pix: (campoEditado('f-p2-chave') ?? atual.pix_secundario?.chave_pix ?? '').trim(),
+        favorecido: (campoEditado('f-p2-fav') ?? atual.pix_secundario?.favorecido ?? '').trim(),
         qrcode_img: atual.pix_secundario?.qrcode_img || ''
       },
       pix_autonomo: {
         ...(atual.pix_autonomo || {}),
-        nome: (document.getElementById('f-p3-nome')?.value || atual.pix_autonomo?.nome || 'Conta Autônomo / Sócio').trim(),
-        banco: (document.getElementById('f-p3-banco')?.value || atual.pix_autonomo?.banco || 'Nubank').trim(),
-        tipo_chave: document.getElementById('f-p3-tipo')?.value || atual.pix_autonomo?.tipo_chave || 'CPF',
-        chave_pix: (document.getElementById('f-p3-chave')?.value || atual.pix_autonomo?.chave_pix || '').trim(),
-        favorecido: (document.getElementById('f-p3-fav')?.value || atual.pix_autonomo?.favorecido || '').trim(),
+        nome: (campoEditado('f-p3-nome') ?? atual.pix_autonomo?.nome ?? 'Conta Autônomo / Sócio').trim(),
+        banco: (campoEditado('f-p3-banco') ?? atual.pix_autonomo?.banco ?? '').trim(),
+        tipo_chave: campoEditado('f-p3-tipo') ?? atual.pix_autonomo?.tipo_chave ?? 'CPF',
+        chave_pix: (campoEditado('f-p3-chave') ?? atual.pix_autonomo?.chave_pix ?? '').trim(),
+        favorecido: (campoEditado('f-p3-fav') ?? atual.pix_autonomo?.favorecido ?? '').trim(),
         qrcode_img: atual.pix_autonomo?.qrcode_img || ''
       },
       api_integra_contador: {
         ...(atual.api_integra_contador || {}),
-        ativo: document.getElementById('f-api-ativo')?.value === 'true',
-        client_id: (document.getElementById('f-api-client')?.value || atual.api_integra_contador?.client_id || '').trim(),
-        endpoint: (document.getElementById('f-api-endpoint')?.value || atual.api_integra_contador?.endpoint || '').trim()
+        ativo: (campoEditado('f-api-ativo') ?? String(atual.api_integra_contador?.ativo || false)) === 'true',
+        client_id: (campoEditado('f-api-client') ?? atual.api_integra_contador?.client_id ?? '').trim(),
+        endpoint: (campoEditado('f-api-endpoint') ?? atual.api_integra_contador?.endpoint ?? '').trim()
       }
     };
 
@@ -6670,7 +7065,7 @@ window.ZGestorApp = {
     dadosAtualizados.favorecido_pix = dadosAtualizados.pix_principal.favorecido;
 
     db.salvarEscritorioConfig(dadosAtualizados);
-    this.showToast('Dados do escritório, canais bancários e chaves PIX salvos com sucesso!', 'success');
+    this.showToast('Cadastro atualizado. Confira o status da gravação na nuvem.', 'success');
     this.renderAll();
   },
 
@@ -6703,7 +7098,7 @@ window.ZGestorApp = {
         }
         db.salvarEscritorioConfig(payload);
 
-        this.showToast('QR Code PIX anexado e salvo com sucesso! Os recibos já sairão com esta imagem.', 'success');
+        this.showToast('QR Code anexado. Confira o status da gravação na nuvem.', 'success');
 
         if (dentroDoModal && document.getElementById('form-modal-config-pix')) {
           this.openModalConfigPix(tipoConta);
@@ -6854,7 +7249,7 @@ window.ZGestorApp = {
     const hoje = new Date().toISOString().slice(0, 10);
     const V = window.ZGestorViews;
     const saldoAnt = Number(hon.saldo_anterior || 0);
-    const totalMes = Math.max(0, Number(hon.valor_mensal) + saldoAnt + Number(hon.servicos_extras) - Number(hon.desconto));
+    const totalMes = Math.max(0, Number(hon.valor_mensal) + saldoAnt + Number(hon.parcela_decimo?.valor || 0) + Number(hon.servicos_extras) - Number(hon.desconto));
 
     const canalBase = hon.canal_pagamento || (emp && emp.canal_pagamento_padrao) || 'PIX_PRINCIPAL';
     let contaSugerida = 'Conta PJ Principal (Itaú)';
@@ -7326,6 +7721,7 @@ window.ZGestorApp = {
               <span class="text-[10px] font-extrabold uppercase tracking-wider text-rose-700">Cobrança Anual em 2 Parcelas (Dezembro e Janeiro)</span>
               <h3 class="text-base font-bold text-slate-900">Gerar / Lançar 13º Honorário</h3>
               <p class="text-xs text-slate-500">1ª Parcela (50%) vence em <strong>Dezembro</strong> (Comp. 11) • 2ª Parcela (50%) vence em <strong>Janeiro</strong> (Comp. 12)</p>
+              <p class="text-xs font-semibold text-indigo-700 mt-1">Cada parcela entra no honorário mensal da empresa, com o mesmo vencimento. Se o mensal ainda não existir, ele será criado.</p>
             </div>
             <button type="button" onclick="ZGestorApp.closeModal()" class="text-slate-400 hover:text-slate-600 text-xl font-bold cursor-pointer">×</button>
           </div>
@@ -7345,15 +7741,7 @@ window.ZGestorApp = {
                   <option value="UNICA_DEZ">Parcela Única (100%) — Vence em Dezembro/${anoBase}</option>
                 </select>
               </div>
-              <div class="sm:col-span-2">
-                <label class="block font-bold text-slate-700 mb-1">Dia de Vencimento das Parcelas (prorroga se não útil)</label>
-                <select id="f-13-dia" class="w-full rounded-xl border border-slate-300 px-3 py-2 bg-white font-semibold">
-                  <option value="">Usar o dia de vencimento padrão de cada cliente (Dia 10 ou Dia 20)</option>
-                  <option value="10">Fixar Dia 10 (Dezembro e Janeiro, prorrogando p/ dia útil)</option>
-                  <option value="15">Fixar Dia 15 (Dezembro e Janeiro, prorrogando p/ dia útil)</option>
-                  <option value="20" selected>Fixar Dia 20 (Dezembro e Janeiro, prorrogando p/ dia útil)</option>
-                </select>
-              </div>
+
               <div>
                 <label class="block font-bold text-slate-700 mb-1">Valor Total 13º (se 1 cliente)</label>
                 <input id="f-13-valor-custom" type="number" step="0.01" min="0" placeholder="Automático (mensal)" class="w-full rounded-xl border border-slate-300 px-3 py-2 bg-white font-semibold" />
@@ -7443,7 +7831,6 @@ window.ZGestorApp = {
     try {
       const ano = parseInt(document.getElementById('f-13-ano')?.value, 10) || 2026;
       const modoParcelas = document.getElementById('f-13-modo')?.value || 'AMBAS';
-      const diaFixo = document.getElementById('f-13-dia')?.value || null;
       const valCustom = document.getElementById('f-13-valor-custom')?.value || null;
       const selecionadas = Array.from(document.querySelectorAll('input[name="chk-emp-13"]:checked')).map(el => el.value);
 
@@ -7456,7 +7843,6 @@ window.ZGestorApp = {
         ano,
         empresaIds: selecionadas,
         modoParcelas,
-        diaFixo,
         valorTotalCustom: valCustom
       });
 
@@ -7493,7 +7879,7 @@ window.ZGestorApp = {
       return;
     }
     const modal = document.getElementById('modal-root');
-    const empresas = db.data.empresas || [];
+    const empresas = db.data.empresas.filter(e => !e.cadastro_excluido);
 
     modal.innerHTML = `
       <div class="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
@@ -8085,7 +8471,7 @@ window.ZGestorApp = {
     if (!prof) return;
 
     const modal = document.getElementById('modal-root');
-    const empresas = db.data.empresas || [];
+    const empresas = db.data.empresas.filter(e => !e.cadastro_excluido);
     const isCliente = prof.cargo === 'CLIENTE';
     const perms = prof.permissoes || {};
 
@@ -10179,7 +10565,7 @@ Elabore um Plano de Ação Executivo com 3 prioridades operacionais imediatas e 
 
   openModalNovoAlvara(alvaraId = null, empresaPre = null) {
     const db = window.zgestorDB;
-    const empresas = db.data.empresas || [];
+    const empresas = db.data.empresas.filter(e => !e.cadastro_excluido);
     const alv = alvaraId ? (db.data.alvaras || []).find(a => a.id === alvaraId) : null;
     const empPadrao = empresaPre || (alv ? alv.empresa_id : (empresas[0]?.id || ''));
 
@@ -10633,7 +11019,7 @@ Elabore um Plano de Ação Executivo com 3 prioridades operacionais imediatas e 
 
       if (fTipo !== 'TODOS') {
         const tp = h.tipo_lancamento || 'MENSAL';
-        if (tp !== fTipo) return false;
+        if (tp !== fTipo && !(fTipo === 'DECIMO_TERCEIRO' && h.parcela_decimo)) return false;
       }
 
       if (fStatus === 'PENDENTES') {
@@ -10680,6 +11066,31 @@ Elabore um Plano de Ação Executivo com 3 prioridades operacionais imediatas e 
   limparSelecaoHonorarios() {
     this.state.honorariosSelecionados = [];
     this.renderContentOnly();
+  },
+
+  excluirEmpresaDaCarteira(id) {
+    const db = window.zgestorDB;
+    const empresa = db.data.empresas.find(e => e.id === id);
+    if (!empresa || !window.confirm('Excluir ' + empresa.razao_social + ' da carteira e suspender as gerações automáticas? O histórico será preservado.')) return;
+    try {
+      db.excluirCadastroEmpresa(id);
+      this.renderAll();
+      this.showToast('Cadastro excluído da carteira.', 'success');
+    } catch (err) { this.showToast(err.message, 'error'); }
+  },
+
+  excluirHonorariosSelecionados() {
+    const db = window.zgestorDB;
+    const selecionados = new Set(this.state.honorariosSelecionados);
+    const ids = this._obterHonorariosVisiveisEmAberto().filter(h => selecionados.has(h.id)).map(h => h.id);
+    if (!ids.length) return this.showToast('Selecione os honorários visíveis que deseja excluir.', 'info');
+    if (!window.confirm('Excluir ' + ids.length + ' honorário(s) selecionado(s) e visível(is) de ' + this.state.competencia + '? Esta ação inclui as parcelas do 13º desses lançamentos.')) return;
+    try {
+      const total = db.excluirHonorariosEmLote(ids, this.state.competencia);
+      this.state.honorariosSelecionados = [];
+      this.renderAll();
+      this.showToast(total + ' honorário(s) excluído(s).', 'success');
+    } catch (err) { this.showToast(err.message, 'error'); }
   },
 
   imprimirHonorariosSelecionados() {

@@ -141,6 +141,31 @@ window.ZGestorReports = {
   // ===========================================================================
   // RECIBO DE COBRANÇA DE HONORÁRIOS VIA PIX (INDIVIDUAL E EM LOTE)
   // ===========================================================================
+  agruparRecibosHonorarios(lista, idsFiltrados = null) {
+    const selecionados = Array.isArray(idsFiltrados) ? new Set(idsFiltrados) : null;
+    const grupos = new Map();
+    for (const hon of lista) {
+      const mensalOu13 = hon.empresa_id && !hon.cliente_avulso &&
+        (!hon.tipo_lancamento || ['MENSAL', 'DECIMO_TERCEIRO'].includes(hon.tipo_lancamento));
+      const key = mensalOu13 ? `${hon.empresa_id}:${hon.competencia}` : `avulso:${hon.id}`;
+      if (!grupos.has(key)) grupos.set(key, []);
+      grupos.get(key).push(hon);
+    }
+    return Array.from(grupos.values()).filter(itens =>
+      itens.some(h => Number(h.saldo_aberto) > 0) && (!selecionados || itens.some(h => selecionados.has(h.id)))
+    ).map(itens => {
+      if (itens.length === 1 || !itens.some(h => h.tipo_lancamento === 'DECIMO_TERCEIRO')) return itens;
+      const mensal = itens.find(h => !h.tipo_lancamento || h.tipo_lancamento === 'MENSAL') || itens[0];
+      const agrupado = { ...mensal, _itensRecibo: itens };
+      for (const campo of ['valor_mensal', 'saldo_anterior', 'servicos_extras', 'desconto', 'valor_pago', 'saldo_aberto']) {
+        agrupado[campo] = Number(itens.reduce((sum, h) => sum + Number(h[campo] || 0), 0).toFixed(2));
+      }
+      agrupado.status = agrupado.saldo_aberto > 0 ? 'ABERTO' : 'PAGO';
+      agrupado.observacoes = itens.map(h => h.observacoes).filter(Boolean).join(' | ');
+      return [agrupado];
+    }).flat().filter(h => h._itensRecibo || Number(h.saldo_aberto) > 0);
+  },
+
   gerarBlocoReciboPix(hon, emp, esc, numeroRecibo) {
     const V = window.ZGestorViews;
     esc = esc || window.zgestorDB.getEscritorioConfig();
@@ -148,19 +173,23 @@ window.ZGestorReports = {
       emp = window.zgestorDB.obterEmpresaSegura ? window.zgestorDB.obterEmpresaSegura(hon.empresa_id, hon) : window.zgestorDB.data.empresas.find(e => e.id === hon.empresa_id);
     }
     numeroRecibo = numeroRecibo || `${String(hon.competencia || '').replace('/', '')}-01`;
+    const observacoes = String(hon.observacoes || '').split(' | ').map(texto =>
+      texto.replace(/Inclui saldo remanescente em aberto de R\$\s*[\d.,]+ da competência \d{2}\/\d{4}\./gi, '').trim()
+    ).filter(Boolean).join(' | ');
     const saldoAnterior = Number(hon.saldo_anterior || 0);
     const compAnterior = hon.competencia_saldo_anterior || window.zgestorDB.obterCompetenciaAnterior(hon.competencia);
     const compExibicao = hon.competencia_referencia || hon.competencia;
     const descricaoItem = String(hon.descricao_cobranca || 'HONORÁRIO MENSAL').trim() || 'HONORÁRIO MENSAL';
-    const totalBruto = Math.max(0, Number(hon.valor_mensal || 0) + saldoAnterior + Number(hon.servicos_extras || 0) - Number(hon.desconto || 0));
+    const totalBruto = Math.max(0, Number(hon.valor_mensal || 0) + saldoAnterior + Number(hon.parcela_decimo?.valor || 0) + Number(hon.servicos_extras || 0) - Number(hon.desconto || 0));
     const valorCobrar = (hon.status === 'PAGO') ? 0 : Math.max(0, Number(hon.saldo_aberto !== undefined ? hon.saldo_aberto : totalBruto));
-    const pags = window.zgestorDB.data.honorario_pagamentos.filter(p => p.honorario_id === hon.id);
+    const idsRecibo = new Set((hon._itensRecibo || [hon]).map(h => h.id));
+    const pags = window.zgestorDB.data.honorario_pagamentos.filter(p => idsRecibo.has(p.honorario_id));
 
     // Canal de recebimento definido no lançamento ou para a empresa (PIX Principal, Secundário ou Autônomo)
     const canal = hon.canal_pagamento || (emp && emp.canal_pagamento_padrao) || 'PIX_PRINCIPAL';
     let contaPix = esc.pix_principal || {
       nome: 'Conta PJ Principal',
-      banco: esc.banco_pix || 'Banco Inter / Itaú Empresas',
+      banco: esc.banco_pix || '',
       tipo_chave: esc.tipo_chave_pix || 'CNPJ',
       chave_pix: esc.chave_pix || esc.cnpj_escritorio,
       favorecido: esc.favorecido_pix || esc.nome_escritorio,
@@ -224,7 +253,19 @@ window.ZGestorReports = {
               </tr>
             </thead>
             <tbody class="divide-y divide-slate-100">
-              ${Number(hon.valor_mensal || 0) === 0 && saldoAnterior > 0 ? `
+              ${hon._itensRecibo ? hon._itensRecibo.map(item => `
+                <tr>
+                  <td class="py-1.5 font-bold text-slate-800">${V.escapeHtml(item.tipo_lancamento === 'DECIMO_TERCEIRO'
+                    ? `13º HONORÁRIO ${item.ano_13 || ''} — ${Number(item.total_parcelas_13) === 1 ? 'PARCELA ÚNICA' : `${item.parcela_13}ª PARCELA`}`
+                    : (item.descricao_cobranca || 'HONORÁRIO MENSAL'))}</td>
+                  <td class="py-1.5 text-center">${V.escapeHtml(item.competencia_referencia || item.competencia)}</td>
+                  <td class="py-1.5 text-center">${V.formatDate(item.data_vencimento)}</td>
+                  <td class="py-1.5 text-right font-semibold">${V.formatCurrency(item.valor_mensal)}</td>
+                </tr>`).join('') + (saldoAnterior > 0 ? `
+                <tr><td class="py-1.5 font-bold text-amber-900">(+) Saldo anterior</td>
+                  <td class="text-center">${V.escapeHtml(compAnterior)}</td><td class="text-center">Acumulado</td>
+                  <td class="text-right font-bold">${V.formatCurrency(saldoAnterior)}</td></tr>` : '')
+                : Number(hon.valor_mensal || 0) === 0 && saldoAnterior > 0 ? `
                 <tr>
                   <td class="py-1.5 font-bold text-slate-800">
                     ${V.escapeHtml(descricaoItem)}
@@ -250,6 +291,7 @@ window.ZGestorReports = {
                   </tr>
                 ` : ''}
               `}
+              ${hon.parcela_decimo ? `<tr><td class="py-1.5 font-bold">${V.escapeHtml(hon.parcela_decimo.descricao)}</td><td class="text-center">${V.escapeHtml(hon.competencia)}</td><td class="text-center">${V.formatDate(hon.data_vencimento)}</td><td class="text-right">${V.formatCurrency(hon.parcela_decimo.valor)}</td></tr>` : ''}
               ${Number(hon.servicos_extras) > 0 ? `
                 <tr>
                   <td class="py-1.5 text-slate-700">(+) Serviços Extras / Taxas / Solicitações Avulsas no Mês</td>
@@ -282,7 +324,7 @@ window.ZGestorReports = {
               </tr>
             </tfoot>
           </table>
-          ${hon.observacoes ? `<div class="mt-1 text-[10px] text-slate-600"><strong>Observações:</strong> ${hon.observacoes}</div>` : ''}
+          ${observacoes ? `<div class="mt-1 text-[10px] text-slate-600"><strong>Observações:</strong> ${V.escapeHtml(observacoes)}</div>` : ''}
         </div>
 
         <div class="mt-2.5 px-3.5 py-2.5 rounded-lg bg-emerald-50 border border-emerald-600 flex items-center justify-between gap-3">
@@ -293,38 +335,7 @@ window.ZGestorReports = {
                 <img src="${qrImageSrc}" style="image-rendering:crisp-edges;image-rendering:pixelated;" class="w-20 h-20 object-contain" alt="QR Code PIX Oficial" />
                 <span class="text-[7px] font-extrabold text-emerald-900 tracking-tighter uppercase mt-0.5">PIX OFICIAL</span>
               ` : `
-                <svg class="w-16 h-16" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
-                  <rect width="100" height="100" fill="white"/>
-                  <!-- Top-left finder pattern -->
-                  <rect x="10" y="10" width="24" height="24" rx="2" fill="#065f46"/>
-                  <rect x="14" y="14" width="16" height="16" fill="white"/>
-                  <rect x="18" y="18" width="8" height="8" rx="1" fill="#065f46"/>
-                  <!-- Top-right finder pattern -->
-                  <rect x="66" y="10" width="24" height="24" rx="2" fill="#065f46"/>
-                  <rect x="70" y="14" width="16" height="16" fill="white"/>
-                  <rect x="74" y="18" width="8" height="8" rx="1" fill="#065f46"/>
-                  <!-- Bottom-left finder pattern -->
-                  <rect x="10" y="66" width="24" height="24" rx="2" fill="#065f46"/>
-                  <rect x="14" y="70" width="16" height="16" fill="white"/>
-                  <rect x="18" y="74" width="8" height="8" rx="1" fill="#065f46"/>
-                  <!-- Pix modules -->
-                  <rect x="40" y="12" width="6" height="6" fill="#047857"/>
-                  <rect x="52" y="12" width="6" height="6" fill="#047857"/>
-                  <rect x="44" y="22" width="10" height="6" fill="#047857"/>
-                  <rect x="12" y="42" width="8" height="6" fill="#047857"/>
-                  <rect x="26" y="44" width="6" height="8" fill="#047857"/>
-                  <rect x="40" y="38" width="20" height="20" rx="3" fill="#059669"/>
-                  <!-- Center Pix emblem -->
-                  <path d="M47 50L50 47L53 50L50 53Z" fill="white"/>
-                  <rect x="68" y="42" width="6" height="10" fill="#047857"/>
-                  <rect x="80" y="42" width="8" height="6" fill="#047857"/>
-                  <rect x="40" y="68" width="8" height="6" fill="#047857"/>
-                  <rect x="54" y="68" width="6" height="10" fill="#047857"/>
-                  <rect x="68" y="68" width="6" height="6" fill="#047857"/>
-                  <rect x="80" y="76" width="8" height="8" fill="#047857"/>
-                  <rect x="44" y="82" width="18" height="6" fill="#047857"/>
-                </svg>
-                <span class="text-[7.5px] font-extrabold text-emerald-900 tracking-tighter uppercase">PIX QR CODE</span>
+                <span class="text-xs text-center">QR Code não cadastrado</span>
               `}
             </div>
             <div class="space-y-0.5">
@@ -332,11 +343,11 @@ window.ZGestorReports = {
                 💠 PAGAMENTO EXCLUSIVO VIA CHAVE PIX (QR CODE OU CHAVE ${contaPix.tipo_chave || 'CNPJ'})
               </div>
               <div class="text-xs font-bold text-slate-900">
-                Chave PIX (${contaPix.tipo_chave || 'CNPJ'}): <span class="font-mono text-sm bg-white px-2 py-0.5 rounded border border-emerald-400 text-emerald-900 font-extrabold">${contaPix.chave_pix}</span>
+                Chave PIX (${contaPix.tipo_chave || 'CNPJ'}): <span class="font-mono text-sm bg-white px-2 py-0.5 rounded border border-emerald-400 text-emerald-900 font-extrabold">${V.escapeHtml(contaPix.chave_pix || 'Não cadastrada')}</span>
                 <span class="text-[10px] text-emerald-800 font-semibold ml-1">(${contaPix.nome || 'Conta Oficial'})</span>
               </div>
               <div class="text-[11px] text-slate-700">
-                <strong>Favorecido:</strong> ${contaPix.favorecido || esc.favorecido_pix} • <strong>Instituição:</strong> ${contaPix.banco || esc.banco_pix}
+                <strong>Favorecido:</strong> ${V.escapeHtml(contaPix.favorecido || '')} • <strong>Instituição:</strong> ${V.escapeHtml(contaPix.banco || '')}
               </div>
               <div class="text-[10px] text-slate-600">${esc.mensagem_recibo}</div>
             </div>
@@ -363,9 +374,14 @@ window.ZGestorReports = {
 
   imprimirReciboHonorarioPix(honorarioId) {
     const db = window.zgestorDB;
-    db.sincronizarSaldosAnterioresHonorarios(window.ZGestorApp?.state?.competencia);
-    const hon = db.data.honorarios.find(h => h.id === honorarioId);
-    if (!hon) return;
+    const original = db.data.honorarios.find(h => h.id === honorarioId);
+    if (!original) return;
+    db.sincronizarSaldosAnterioresHonorarios(original.competencia);
+    const hon = this.agruparRecibosHonorarios(db.data.honorarios.filter(h => h.competencia === original.competencia), [honorarioId])[0];
+    if (!hon) {
+      window.ZGestorApp?.showToast?.('Este honorário já se encontra quitado (sem saldo em aberto a cobrar).', 'info');
+      return;
+    }
     const saldoAberto = Number(hon.saldo_aberto !== undefined ? hon.saldo_aberto : hon.valor_mensal);
     if (saldoAberto <= 0 || hon.status === 'PAGO') {
       if (window.ZGestorApp?.showToast) {
@@ -388,9 +404,8 @@ window.ZGestorReports = {
     const db = window.zgestorDB;
     db.sincronizarSaldosAnterioresHonorarios(competencia);
     const esc = db.getEscritorioConfig();
-    const setFiltro = Array.isArray(idsFiltrados) ? new Set(idsFiltrados) : null;
-    const listaAlvo = db.data.honorarios.filter(
-      h => h.competencia === competencia && Number(h.saldo_aberto) > 0 && (!setFiltro || setFiltro.has(h.id))
+    const listaAlvo = this.agruparRecibosHonorarios(
+      db.data.honorarios.filter(h => h.competencia === competencia), idsFiltrados
     );
 
     if (listaAlvo.length === 0) {
@@ -430,7 +445,7 @@ window.ZGestorReports = {
       const tAtraso = tComp.filter(t => t.data_entrega && t.data_entrega > t.prazo_entrega);
       const tPend = tComp.filter(t => !t.data_entrega);
       const honComp = db.data.honorarios.filter(h => h.competencia === comp);
-      const totPrev = honComp.reduce((s, h) => s + (Number(h.valor_mensal) + Number(h.saldo_anterior || 0) + Number(h.servicos_extras) - Number(h.desconto)), 0);
+      const totPrev = honComp.reduce((s, h) => s + (Number(h.valor_mensal) + Number(h.saldo_anterior || 0) + Number(h.parcela_decimo?.valor || 0) + Number(h.servicos_extras) - Number(h.desconto)), 0);
       const totPago = honComp.reduce((s, h) => s + Number(h.valor_pago), 0);
       const totAberto = honComp.reduce((s, h) => s + Number(h.saldo_aberto), 0);
 
@@ -872,7 +887,7 @@ window.ZGestorReports = {
       }
       db.sincronizarSaldosAnterioresHonorarios(comp);
       const lista = db.data.honorarios.filter(h => h.competencia === comp);
-      const totPrev = lista.reduce((s, h) => s + (Number(h.valor_mensal) + Number(h.saldo_anterior || 0) + Number(h.servicos_extras) - Number(h.desconto)), 0);
+      const totPrev = lista.reduce((s, h) => s + (Number(h.valor_mensal) + Number(h.saldo_anterior || 0) + Number(h.parcela_decimo?.valor || 0) + Number(h.servicos_extras) - Number(h.desconto)), 0);
       const totPago = lista.reduce((s, h) => s + Number(h.valor_pago), 0);
       const totAberto = lista.reduce((s, h) => s + Number(h.saldo_aberto), 0);
 
@@ -896,8 +911,8 @@ window.ZGestorReports = {
             ${lista.map(h => {
               const emp = db.obterEmpresaSegura ? db.obterEmpresaSegura(h.empresa_id, h) : db.data.empresas.find(e => e.id === h.empresa_id);
               const saldoAnt = Number(h.saldo_anterior || 0);
-              const liq = Math.max(0, Number(h.valor_mensal) + saldoAnt + Number(h.servicos_extras) - Number(h.desconto));
-              const extDesc = Number(h.servicos_extras) - Number(h.desconto);
+              const liq = Math.max(0, Number(h.valor_mensal) + saldoAnt + Number(h.parcela_decimo?.valor || 0) + Number(h.servicos_extras) - Number(h.desconto));
+              const extDesc = Number(h.parcela_decimo?.valor || 0) + Number(h.servicos_extras) - Number(h.desconto);
               return `
                 <tr>
                   <td class="py-2 px-2 font-bold">${V.escapeHtml(V.nomeEmp ? V.nomeEmp(emp, { comCodigo: true, fallbackObj: h }) : (emp ? emp.razao_social : '—'))}</td>
