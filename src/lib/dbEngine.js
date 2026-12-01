@@ -4482,6 +4482,49 @@
       return true;
     }
 
+    excluirGuiaParcelamento(guiaId) {
+      if (!guiaId) return false;
+      const res = this.excluirGuiasParcelamentoEmLote([guiaId]);
+      return res.excluidas > 0;
+    }
+
+    excluirGuiasParcelamentoEmLote(guiaIds = []) {
+      const user = this.getCurrentUser();
+      if (!user || user.cargo === 'CLIENTE') {
+        throw new Error('Política de Segurança: Sem permissão para excluir guias de parcelamento.');
+      }
+      const idsUnicos = [...new Set((Array.isArray(guiaIds) ? guiaIds : []).filter(Boolean))];
+      if (idsUnicos.length === 0) return { excluidas: 0 };
+
+      const idSet = new Set(idsUnicos);
+      const guiasAlvo = (this.data.parcelamento_guias || []).filter(g => idSet.has(g.id));
+      if (guiasAlvo.length === 0) return { excluidas: 0 };
+
+      const idsExcluidos = new Set(guiasAlvo.map(g => g.id));
+      this.data.parcelamento_guias = (this.data.parcelamento_guias || []).filter(g => !idsExcluidos.has(g.id));
+      idsExcluidos.forEach(id => this._marcarExcluidoNuvem('parcelamento_guias', id));
+
+      const enviados = ['IMPRESSA_OFFICE_BOY', 'ENVIADA_WHATSAPP', 'ENVIADA_EMAIL', 'ARQUIVADA_ASSINADA', 'ENVIADA_CLIENTE', 'VISUALIZADA_CLIENTE'];
+      if (Array.isArray(this.data.guias_impostos)) {
+        this.data.guias_impostos.forEach(gi => {
+          if (gi && gi.parcelamento_guia_id && idsExcluidos.has(gi.parcelamento_guia_id) && !enviados.includes(gi.status_envio)) {
+            this._marcarExcluidoNuvem('guias_impostos', gi.id);
+          }
+        });
+        this.data.guias_impostos = this.data.guias_impostos.filter(
+          gi => !(gi && gi.parcelamento_guia_id && idsExcluidos.has(gi.parcelamento_guia_id) && !enviados.includes(gi.status_envio))
+        );
+      }
+
+      this.saveLocalData();
+      this.registrarLog(
+        'EXCLUSAO_GUIAS_PARCELAMENTO_LOTE',
+        'Parcelamentos',
+        `${guiasAlvo.length} guia(s) de parcelamento excluída(s)${guiasAlvo.length === 1 ? ` (Comp. ${guiasAlvo[0].competencia})` : ' em lote'}.`
+      );
+      return { excluidas: guiasAlvo.length };
+    }
+
     sincronizarGuiasParcelamentoNoProtocolo(competencia) {
       if (!Array.isArray(this.data.guias_impostos)) this.data.guias_impostos = [];
       if (!Array.isArray(this.data.parcelamento_guias)) return false;
