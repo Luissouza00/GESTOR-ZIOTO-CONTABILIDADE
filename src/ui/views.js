@@ -1475,6 +1475,9 @@ window.ZGestorViews = {
                         <button type="button" onclick="ZGestorApp.abrirModalLoteSelecionadas('ESCOLHER')" class="px-2.5 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white font-bold border border-white/20 cursor-pointer">
                           📝 Situação + Motivo...
                         </button>
+                        <button type="button" onclick="ZGestorApp.abrirModalExcluirLoteTarefas()" class="px-2.5 py-1.5 rounded-xl bg-rose-700 hover:bg-rose-600 text-white font-extrabold border border-rose-400/50 shadow-xs cursor-pointer">
+                          🗑 Apagar (${totalSelecionadas})
+                        </button>
                       </div>
                     ` : ''}
                   </div>
