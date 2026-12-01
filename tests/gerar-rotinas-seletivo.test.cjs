@@ -92,3 +92,24 @@ test('chamada padrão sem opções continua gerando todas as rotinas ativas eleg
   assert.ok(db.data.tarefas.some(t => t.empresa_id === 'emp-2' && t.departamento === 'CONTABIL'));
   assert.ok(db.data.tarefas.some(t => t.empresa_id === 'emp-2' && t.departamento === 'FISCAL'));
 });
+
+test('excluirTarefasEmLote remove apenas as tarefas selecionadas e registra exclusao na nuvem', () => {
+  const db = createDbFixture();
+  db.gerarTarefasCompetencia('11/2026', null, { empresaIds: ['emp-1'], departamentos: ['CONTABIL', 'FISCAL'] });
+  const contabilIds = db.data.tarefas.filter(t => t.departamento === 'CONTABIL').map(t => t.id);
+  const fiscalAntes = db.data.tarefas.filter(t => t.departamento === 'FISCAL').length;
+
+  const res = db.excluirTarefasEmLote(contabilIds);
+  assert.equal(res.excluidas, contabilIds.length);
+  assert.equal(db.data.tarefas.filter(t => t.departamento === 'CONTABIL').length, 0);
+  assert.equal(db.data.tarefas.filter(t => t.departamento === 'FISCAL').length, fiscalAntes);
+});
+
+test('obterCompetenciaPadraoAtual retorna sempre o mes anterior (inclusive virada de ano)', () => {
+  const appSrc = script('src/app.js');
+  const match = appSrc.match(/function obterCompetenciaPadraoAtual[\s\S]*?\n\}/);
+  assert.ok(match, 'obterCompetenciaPadraoAtual deve existir em src/app.js');
+  const fn = vm.runInNewContext(`(${match[0]})`);
+  assert.equal(fn(new Date(2026, 11, 1)), '11/2026'); // Dezembro 2026 -> 11/2026
+  assert.equal(fn(new Date(2027, 0, 15)), '12/2026'); // Janeiro 2027 -> 12/2026
+});

@@ -19,16 +19,27 @@ function escapeHtml(str) {
     .replace(/'/g, '&#39;');
 }
 
+function obterCompetenciaPadraoAtual(dataRef = new Date()) {
+  const mesAtual = dataRef.getMonth() + 1;
+  const anoAtual = dataRef.getFullYear();
+  const mesComp = mesAtual === 1 ? 12 : mesAtual - 1;
+  const anoComp = mesAtual === 1 ? anoAtual - 1 : anoAtual;
+  return `${String(mesComp).padStart(2, '0')}/${anoComp}`;
+}
+
+const COMPETENCIA_PADRAO_INICIAL = obterCompetenciaPadraoAtual();
+const ANO_PADRAO_INICIAL = Number(COMPETENCIA_PADRAO_INICIAL.split('/')[1]);
+
 window.ZGestorApp = {
   state: {
     activeSystem: 'hub', // 'hub' (Central de Sistemas) | 'zgestor' (Sistema de Gestão)
     currentTab: 'dashboard', // Aba Visão Geral original do Sistema de Gestão intacta
     filtroHubSetorBase: 'TODOS',
-    competencia: '10/2026', // Competência 10/2026 -> Entrega e Vencimento em 11/2026
+    competencia: COMPETENCIA_PADRAO_INICIAL, // Sempre abre na competência em trabalho (mês anterior ao atual)
     calendarioCompetenciaAberto: false,
-    anoCalendarioHeader: 2026,
+    anoCalendarioHeader: ANO_PADRAO_INICIAL,
     subTabTarefas: 'obrigacoes', // 'obrigacoes' | 'fechamentos_geral' | 'guias_impostos'
-    anoFechamentoContabil: 2026,
+    anoFechamentoContabil: ANO_PADRAO_INICIAL,
     filtroSetorFechamento: 'CONTABIL',
     filtroStatusGeralAnual: 'TODOS',
     subTabParcelamentos: 'guias', // 'guias' | 'cadastros'
@@ -1894,6 +1905,146 @@ window.ZGestorApp = {
       return;
     }
     this.openModalPendenciaOuLoteTarefas(ids, acaoInicial === 'ESCOLHER' ? 'PENDENTE' : acaoInicial);
+  },
+
+  abrirModalExcluirLoteTarefas() {
+    const ids = Array.isArray(this.state.tarefasSelecionadas) ? this.state.tarefasSelecionadas.filter(Boolean) : [];
+    if (ids.length === 0) {
+      this.showToast('Selecione ao menos uma rotina/tarefa para apagar.', 'info');
+      return;
+    }
+    const db = window.zgestorDB;
+    const V = window.ZGestorViews;
+    const modal = document.getElementById('modal-root');
+    if (!db || !V || !modal) return;
+
+    const idSet = new Set(ids);
+    const tarefasSel = (db.data.tarefas || []).filter(t => idSet.has(t.id));
+    if (tarefasSel.length === 0) {
+      this.state.tarefasSelecionadas = [];
+      this.showToast('Nenhuma das tarefas selecionadas foi encontrada.', 'info');
+      return;
+    }
+
+    this._excluirLoteTarefasIds = tarefasSel.map(t => t.id);
+    const amostra = tarefasSel.slice(0, 8);
+    const restantes = Math.max(0, tarefasSel.length - amostra.length);
+
+    modal.innerHTML = `
+      <div class="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-rose-200 max-h-[92vh] overflow-y-auto space-y-4">
+          <div class="flex items-center justify-between pb-3 border-b border-slate-200">
+            <div>
+              <span class="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full bg-rose-100 text-rose-800">
+                1ª Confirmação • Exclusão em Lote
+              </span>
+              <h3 class="text-base font-bold text-slate-900 mt-1">
+                Apagar ${tarefasSel.length} rotina(s) / tarefa(s)?
+              </h3>
+            </div>
+            <button type="button" onclick="ZGestorApp.closeModal()" class="text-slate-400 hover:text-slate-600 text-xl font-bold cursor-pointer">×</button>
+          </div>
+
+          <div id="excluir-lote-etapa-1" class="space-y-3 text-xs">
+            <div class="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-950 font-medium">
+              Revise abaixo os itens selecionados. Esta operação remove permanentemente as tarefas escolhidas e sincroniza a remoção com a nuvem.
+            </div>
+            <div class="max-h-44 overflow-y-auto space-y-1 pr-1 border border-slate-200 rounded-xl p-2 bg-slate-50">
+              ${amostra.map(t => {
+                const emp = db.obterEmpresaSegura(t.empresa_id, t);
+                const empNome = emp ? (emp.nome_fantasia || emp.razao_social) : 'Empresa';
+                return `
+                  <div class="flex items-center justify-between gap-2 px-2 py-1 rounded-lg bg-white border border-slate-200">
+                    <span class="truncate font-semibold text-slate-800">${V.escapeHtml(empNome)} — ${V.escapeHtml(t.titulo)}</span>
+                    <span class="text-[10px] font-bold text-slate-500 shrink-0">${V.escapeHtml(t.departamento)} • ${V.escapeHtml(t.competencia)}</span>
+                  </div>
+                `;
+              }).join('')}
+              ${restantes > 0 ? `<div class="text-center text-[11px] font-bold text-slate-500 py-1">... e mais ${restantes} tarefa(s) selecionada(s).</div>` : ''}
+            </div>
+            <label class="flex items-start gap-2 p-2.5 rounded-xl bg-rose-50/70 border border-rose-200 cursor-pointer font-semibold text-rose-950">
+              <input
+                id="chk-excluir-lote-c1"
+                type="checkbox"
+                onchange="document.getElementById('btn-excluir-lote-avancar').disabled = !this.checked"
+                class="mt-0.5 rounded border-rose-300 text-rose-600"
+              />
+              <span>Confirmo que revisei as <strong>${tarefasSel.length}</strong> tarefa(s) e quero avançar para a 2ª confirmação.</span>
+            </label>
+            <div class="flex items-center justify-end gap-2 pt-2 border-t border-slate-200">
+              <button type="button" onclick="ZGestorApp.closeModal()" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold cursor-pointer">Cancelar</button>
+              <button
+                id="btn-excluir-lote-avancar"
+                type="button"
+                disabled
+                onclick="ZGestorApp.avancarSegundaConfirmacaoExcluirLote()"
+                class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-40 text-white font-bold cursor-pointer">
+                Continuar (2ª Confirmação) →
+              </button>
+            </div>
+          </div>
+
+          <div id="excluir-lote-etapa-2" class="hidden space-y-3 text-xs">
+            <div class="p-3.5 rounded-xl bg-rose-50 border-2 border-rose-300 text-rose-950 space-y-1">
+              <div class="font-extrabold text-sm">2ª Confirmação Obrigatória — Ação Irreversível</div>
+              <div>Você está prestes a apagar definitivamente <strong>${tarefasSel.length}</strong> tarefa(s).</div>
+            </div>
+            <div>
+              <label for="inp-excluir-lote-palavra" class="block font-bold text-slate-800 mb-1">
+                Digite <span class="font-mono px-1.5 py-0.5 rounded bg-rose-100 text-rose-800">EXCLUIR</span> para confirmar:
+              </label>
+              <input
+                id="inp-excluir-lote-palavra"
+                type="text"
+                autocomplete="off"
+                placeholder="EXCLUIR"
+                oninput="document.getElementById('btn-excluir-lote-final').disabled = (this.value.trim().toUpperCase() !== 'EXCLUIR')"
+                class="w-full rounded-xl border border-rose-300 px-3 py-2 font-mono font-bold text-rose-900 focus:outline-none focus:border-rose-600"
+              />
+            </div>
+            <div class="flex items-center justify-end gap-2 pt-2 border-t border-slate-200">
+              <button type="button" onclick="ZGestorApp.closeModal()" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold cursor-pointer">Cancelar</button>
+              <button
+                id="btn-excluir-lote-final"
+                type="button"
+                disabled
+                onclick="ZGestorApp.confirmarExclusaoLoteTarefas()"
+                class="px-4 py-2 rounded-xl bg-rose-700 hover:bg-rose-800 disabled:opacity-40 text-white font-extrabold shadow cursor-pointer">
+                Confirmar Exclusão Definitiva
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+  },
+
+  avancarSegundaConfirmacaoExcluirLote() {
+    const e1 = document.getElementById('excluir-lote-etapa-1');
+    const e2 = document.getElementById('excluir-lote-etapa-2');
+    if (e1) e1.classList.add('hidden');
+    if (e2) e2.classList.remove('hidden');
+    const inp = document.getElementById('inp-excluir-lote-palavra');
+    if (inp && typeof inp.focus === 'function') inp.focus();
+  },
+
+  confirmarExclusaoLoteTarefas() {
+    try {
+      const ids = Array.isArray(this._excluirLoteTarefasIds) ? this._excluirLoteTarefasIds : [];
+      const inp = document.getElementById('inp-excluir-lote-palavra');
+      if (!inp || inp.value.trim().toUpperCase() !== 'EXCLUIR') {
+        this.showToast('Digite EXCLUIR para concluir a 2ª confirmação.', 'error');
+        return;
+      }
+      const res = window.zgestorDB.excluirTarefasEmLote(ids);
+      this.state.tarefasSelecionadas = (this.state.tarefasSelecionadas || []).filter(id => !ids.includes(id));
+      this._excluirLoteTarefasIds = [];
+      this.closeModal();
+      this.showToast(`${res.excluidas} rotina(s)/tarefa(s) apagada(s) em lote!`, 'success');
+      this.renderAll();
+    } catch (err) {
+      this.showToast(err.message, 'error');
+    }
   },
 
   aplicarAcaoRapidaLoteTarefas(acao) {

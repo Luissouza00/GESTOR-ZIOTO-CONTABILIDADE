@@ -3387,6 +3387,29 @@
       return true;
     }
 
+    excluirTarefasEmLote(tarefaIds = []) {
+      const idsUnicos = [...new Set((Array.isArray(tarefaIds) ? tarefaIds : []).filter(Boolean))];
+      if (idsUnicos.length === 0) return { excluidas: 0 };
+
+      const idSet = new Set(idsUnicos);
+      const tarefasAlvo = (this.data.tarefas || []).filter(t => idSet.has(t.id));
+      if (tarefasAlvo.length === 0) return { excluidas: 0 };
+
+      const user = this.getCurrentUser();
+      for (const tarefa of tarefasAlvo) {
+        if (!this.canManageDepartment(tarefa.departamento, user)) {
+          throw new Error(`Política de Segurança (RLS): Sem permissão para excluir tarefa do setor ${tarefa.departamento}.`);
+        }
+      }
+
+      const idsExcluidos = new Set(tarefasAlvo.map(t => t.id));
+      this.data.tarefas = (this.data.tarefas || []).filter(t => !idsExcluidos.has(t.id));
+      idsExcluidos.forEach(id => this._marcarExcluidoNuvem('tarefas', id));
+      this.saveLocalData();
+      this.registrarLog('EXCLUSAO_TAREFAS_LOTE', 'Tarefas', `${tarefasAlvo.length} tarefa(s) excluída(s) em lote.`);
+      return { excluidas: tarefasAlvo.length };
+    }
+
     // =========================================================================
     // VISÃO GERAL ANUAL E CONTROLE DE FECHAMENTOS CONTÁBEIS (MATRIZ JAN-DEZ)
     // =========================================================================
