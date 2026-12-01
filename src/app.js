@@ -56,6 +56,7 @@ window.ZGestorApp = {
     filtroGuiaImpostoStatus: 'TODOS',
     filtroGuiaPreferenciaEnvio: 'TODOS',
     guiasSelecionadas: [],
+    parcelamentoGuiasSelecionadas: [],
     tarefasSelecionadas: [],
     honorariosSelecionados: [],
     filtroCNDCliente: 'TODOS',
@@ -4981,6 +4982,173 @@ window.ZGestorApp = {
     const label = novoStatus === 'ENVIADA_CLIENTE' ? 'Enviada ao Cliente' : 'Guia Emitida';
     this.showToast(`Guia marcada como: ${label}!`, 'success');
     this.renderAll();
+  },
+
+  toggleSelecionarGuiaParcelamento(guiaId, marcada) {
+    const atual = new Set(Array.isArray(this.state.parcelamentoGuiasSelecionadas) ? this.state.parcelamentoGuiasSelecionadas : []);
+    if (marcada) atual.add(guiaId);
+    else atual.delete(guiaId);
+    this.state.parcelamentoGuiasSelecionadas = [...atual];
+    this.renderContentOnly();
+  },
+
+  toggleSelecionarTodasGuiasParcelamento(marcada, idsVisiveis = []) {
+    const atual = new Set(Array.isArray(this.state.parcelamentoGuiasSelecionadas) ? this.state.parcelamentoGuiasSelecionadas : []);
+    (Array.isArray(idsVisiveis) ? idsVisiveis : []).forEach(id => {
+      if (marcada) atual.add(id);
+      else atual.delete(id);
+    });
+    this.state.parcelamentoGuiasSelecionadas = [...atual];
+    this.renderContentOnly();
+  },
+
+  limparSelecaoGuiasParcelamento() {
+    this.state.parcelamentoGuiasSelecionadas = [];
+    this.renderContentOnly();
+  },
+
+  abrirModalExcluirGuiasParcelamento(guiaIds = null) {
+    const idsBrutos = Array.isArray(guiaIds) && guiaIds.length > 0
+      ? guiaIds
+      : (Array.isArray(this.state.parcelamentoGuiasSelecionadas) ? this.state.parcelamentoGuiasSelecionadas : []);
+    const ids = [...new Set(idsBrutos.filter(Boolean))];
+    if (ids.length === 0) {
+      this.showToast('Selecione ao menos uma guia de parcelamento para apagar.', 'info');
+      return;
+    }
+    const db = window.zgestorDB;
+    const V = window.ZGestorViews;
+    const modal = document.getElementById('modal-root');
+    if (!db || !V || !modal) return;
+
+    const idSet = new Set(ids);
+    const guiasSel = (db.data.parcelamento_guias || []).filter(g => idSet.has(g.id));
+    if (guiasSel.length === 0) {
+      this.state.parcelamentoGuiasSelecionadas = [];
+      this.showToast('Nenhuma guia encontrada para exclusão.', 'info');
+      return;
+    }
+
+    this._excluirGuiasParcIds = guiasSel.map(g => g.id);
+    const amostra = guiasSel.slice(0, 8);
+    const restantes = Math.max(0, guiasSel.length - amostra.length);
+
+    modal.innerHTML = `
+      <div class="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-rose-200 max-h-[92vh] overflow-y-auto space-y-4">
+          <div class="flex items-center justify-between pb-3 border-b border-slate-200">
+            <div>
+              <span class="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full bg-rose-100 text-rose-800">
+                1ª Confirmação • Guias de Parcelamento
+              </span>
+              <h3 class="text-base font-bold text-slate-900 mt-1">
+                Apagar ${guiasSel.length} guia(s) de parcelamento?
+              </h3>
+            </div>
+            <button type="button" onclick="ZGestorApp.closeModal()" class="text-slate-400 hover:text-slate-600 text-xl font-bold cursor-pointer">×</button>
+          </div>
+
+          <div id="excluir-guias-parc-etapa-1" class="space-y-3 text-xs">
+            <div class="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-950 font-medium">
+              Esta ação apaga apenas a(s) guia(s) do mês selecionada(s) (o cadastro do acordo de parcelamento é mantido).
+            </div>
+            <div class="max-h-44 overflow-y-auto space-y-1 pr-1 border border-slate-200 rounded-xl p-2 bg-slate-50">
+              ${amostra.map(g => {
+                const emp = g.empresa_id ? db.obterEmpresaSegura(g.empresa_id, g) : null;
+                const parc = (db.data.parcelamentos || []).find(p => p.id === g.parcelamento_id);
+                const nome = emp ? (emp.nome_fantasia || emp.razao_social) : ((parc && parc.nome_cliente) || g.nome_cliente || 'Cliente');
+                const orgao = parc ? `${parc.orgao || ''} ${parc.modalidade || ''}`.trim() : 'Parcelamento';
+                return `
+                  <div class="flex items-center justify-between gap-2 px-2 py-1 rounded-lg bg-white border border-slate-200">
+                    <span class="truncate font-semibold text-slate-800">${V.escapeHtml(nome)} — ${V.escapeHtml(orgao)}</span>
+                    <span class="text-[10px] font-bold text-slate-500 shrink-0">${V.escapeHtml(g.competencia)} • ${V.formatCurrency(g.valor_guia || 0)}</span>
+                  </div>
+                `;
+              }).join('')}
+              ${restantes > 0 ? `<div class="text-center text-[11px] font-bold text-slate-500 py-1">... e mais ${restantes} guia(s) selecionada(s).</div>` : ''}
+            </div>
+            <label class="flex items-start gap-2 p-2.5 rounded-xl bg-rose-50/70 border border-rose-200 cursor-pointer font-semibold text-rose-950">
+              <input
+                type="checkbox"
+                onchange="document.getElementById('btn-excluir-guias-parc-avancar').disabled = !this.checked"
+                class="mt-0.5 rounded border-rose-300 text-rose-600"
+              />
+              <span>Confirmo que revisei a(s) <strong>${guiasSel.length}</strong> guia(s) e quero avançar para a 2ª confirmação.</span>
+            </label>
+            <div class="flex items-center justify-end gap-2 pt-2 border-t border-slate-200">
+              <button type="button" onclick="ZGestorApp.closeModal()" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold cursor-pointer">Cancelar</button>
+              <button
+                id="btn-excluir-guias-parc-avancar"
+                type="button"
+                disabled
+                onclick="ZGestorApp.avancarSegundaConfirmacaoExcluirGuiasParc()"
+                class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-40 text-white font-bold cursor-pointer">
+                Continuar (2ª Confirmação) →
+              </button>
+            </div>
+          </div>
+
+          <div id="excluir-guias-parc-etapa-2" class="hidden space-y-3 text-xs">
+            <div class="p-3.5 rounded-xl bg-rose-50 border-2 border-rose-300 text-rose-950 space-y-1">
+              <div class="font-extrabold text-sm">2ª Confirmação Obrigatória — Ação Irreversível</div>
+              <div>Você está prestes a apagar definitivamente <strong>${guiasSel.length}</strong> guia(s) de parcelamento.</div>
+            </div>
+            <div>
+              <label for="inp-excluir-guias-parc-palavra" class="block font-bold text-slate-800 mb-1">
+                Digite <span class="font-mono px-1.5 py-0.5 rounded bg-rose-100 text-rose-800">EXCLUIR</span> para confirmar:
+              </label>
+              <input
+                id="inp-excluir-guias-parc-palavra"
+                type="text"
+                autocomplete="off"
+                placeholder="EXCLUIR"
+                oninput="document.getElementById('btn-excluir-guias-parc-final').disabled = (this.value.trim().toUpperCase() !== 'EXCLUIR')"
+                class="w-full rounded-xl border border-rose-300 px-3 py-2 font-mono font-bold text-rose-900 focus:outline-none focus:border-rose-600"
+              />
+            </div>
+            <div class="flex items-center justify-end gap-2 pt-2 border-t border-slate-200">
+              <button type="button" onclick="ZGestorApp.closeModal()" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold cursor-pointer">Cancelar</button>
+              <button
+                id="btn-excluir-guias-parc-final"
+                type="button"
+                disabled
+                onclick="ZGestorApp.confirmarExclusaoGuiasParcelamento()"
+                class="px-4 py-2 rounded-xl bg-rose-700 hover:bg-rose-800 disabled:opacity-40 text-white font-extrabold shadow cursor-pointer">
+                Confirmar Exclusão Definitiva
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+  },
+
+  avancarSegundaConfirmacaoExcluirGuiasParc() {
+    const e1 = document.getElementById('excluir-guias-parc-etapa-1');
+    const e2 = document.getElementById('excluir-guias-parc-etapa-2');
+    if (e1) e1.classList.add('hidden');
+    if (e2) e2.classList.remove('hidden');
+    const inp = document.getElementById('inp-excluir-guias-parc-palavra');
+    if (inp && typeof inp.focus === 'function') inp.focus();
+  },
+
+  confirmarExclusaoGuiasParcelamento() {
+    try {
+      const ids = Array.isArray(this._excluirGuiasParcIds) ? this._excluirGuiasParcIds : [];
+      const inp = document.getElementById('inp-excluir-guias-parc-palavra');
+      if (!inp || inp.value.trim().toUpperCase() !== 'EXCLUIR') {
+        this.showToast('Digite EXCLUIR para concluir a 2ª confirmação.', 'error');
+        return;
+      }
+      const res = window.zgestorDB.excluirGuiasParcelamentoEmLote(ids);
+      this.state.parcelamentoGuiasSelecionadas = (this.state.parcelamentoGuiasSelecionadas || []).filter(id => !ids.includes(id));
+      this._excluirGuiasParcIds = [];
+      this.closeModal();
+      this.showToast(`${res.excluidas} guia(s) de parcelamento apagada(s)!`, 'success');
+      this.renderAll();
+    } catch (err) {
+      this.showToast(err.message, 'error');
+    }
   },
 
   // ===========================================================================

@@ -3024,15 +3024,54 @@ window.ZGestorViews = {
               <span class="text-xs font-bold px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700">${guiasMes.length} guia(s)</span>
             </div>
 
+            ${(() => {
+              const visiveisIds = guiasMesFiltradas.map(g => g.id);
+              const selSet = new Set(Array.isArray(appState.parcelamentoGuiasSelecionadas) ? appState.parcelamentoGuiasSelecionadas : []);
+              const qtdSel = visiveisIds.filter(id => selSet.has(id)).length;
+              const todasMarcadas = visiveisIds.length > 0 && qtdSel === visiveisIds.length;
+              return `
+                <div class="px-3.5 py-2 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs ${qtdSel > 0 ? 'bg-slate-900 text-white' : 'bg-white text-slate-700'}">
+                  <div class="flex flex-wrap items-center gap-2.5">
+                    <label class="inline-flex items-center gap-2 font-bold cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        ${todasMarcadas ? 'checked' : ''}
+                        onchange="ZGestorApp.toggleSelecionarTodasGuiasParcelamento(this.checked, ${JSON.stringify(visiveisIds).replace(/"/g, '&quot;')})"
+                        class="w-4 h-4 rounded text-indigo-600 cursor-pointer"
+                      />
+                      <span>${qtdSel > 0 ? `${qtdSel} guia(s) selecionada(s)` : `Selecionar guias em lote (${visiveisIds.length} visíveis)`}</span>
+                    </label>
+                    ${qtdSel > 0 ? `
+                      <button
+                        type="button"
+                        onclick="ZGestorApp.limparSelecaoGuiasParcelamento()"
+                        class="px-2 py-0.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] font-semibold cursor-pointer">
+                        Limpar seleção
+                      </button>
+                    ` : ''}
+                  </div>
+                  ${qtdSel > 0 ? `
+                    <button
+                      type="button"
+                      onclick="ZGestorApp.abrirModalExcluirGuiasParcelamento()"
+                      class="px-3 py-1.5 rounded-xl bg-rose-700 hover:bg-rose-600 text-white font-extrabold text-[11px] border border-rose-400/50 shadow-xs cursor-pointer">
+                      🗑 Apagar Selecionadas (${qtdSel})
+                    </button>
+                  ` : ''}
+                </div>
+              `;
+            })()}
+
             <div class="overflow-x-auto w-full">
-              <table class="w-full min-w-[780px] text-left border-collapse">
+              <table class="w-full min-w-[820px] text-left border-collapse">
               <thead>
                 <tr class="border-b border-slate-200 text-[11px] font-bold uppercase text-slate-500 bg-white">
+                  <th class="py-3 pl-3 pr-1 w-8"></th>
                   <th class="py-3 px-3 w-[18%]">Cliente</th>
                   <th class="py-3 px-2.5 w-[18%]">Órgão & Modalidade</th>
-                  <th class="py-3 px-2.5 w-[18%]">Histórico / Comp. Anterior</th>
+                  <th class="py-3 px-2.5 w-[17%]">Histórico / Comp. Anterior</th>
                   <th class="py-3 px-2.5 w-[11%]">Venc. & Valor</th>
-                  <th class="py-3 px-2.5 w-[18%]">Status do Parcelamento</th>
+                  <th class="py-3 px-2.5 w-[17%]">Status do Parcelamento</th>
                   <th class="py-3 px-3 w-[17%] text-right">Guia (Emitida / Enviada)</th>
                 </tr>
               </thead>
@@ -3045,8 +3084,18 @@ window.ZGestorViews = {
       const docCliente = isAvulso ? ((parc && parc.documento) || g.documento || '') : (emp ? emp.cnpj : '');
       const temPendenciaAnt = Number(g.parcelas_anteriores_abertas || 0) > 0;
       const emAlerta = (parc && (parc.status === 'EM_ATRASO' || parc.status === 'ENCERRADO_FALTA_PAGAMENTO')) || temPendenciaAnt;
+      const marcada = Array.isArray(appState.parcelamentoGuiasSelecionadas) && appState.parcelamentoGuiasSelecionadas.includes(g.id);
       return `
-                    <tr class="hover:bg-slate-50 ${emAlerta ? 'bg-rose-50/30' : ''}">
+                    <tr class="hover:bg-slate-50 ${marcada ? 'bg-indigo-50/50' : (emAlerta ? 'bg-rose-50/30' : '')}">
+                      <td class="py-3 pl-3 pr-1 align-top">
+                        <input
+                          type="checkbox"
+                          ${marcada ? 'checked' : ''}
+                          onchange="ZGestorApp.toggleSelecionarGuiaParcelamento('${g.id}', this.checked)"
+                          class="w-4 h-4 rounded border-slate-300 text-indigo-600 cursor-pointer mt-0.5"
+                          title="Selecionar guia para ação em lote"
+                        />
+                      </td>
                       <td class="py-3 px-3">
                         <div class="font-bold text-slate-900 flex items-center gap-1.5">
                           <span>${nomeCliente}</span>
@@ -3095,6 +3144,9 @@ window.ZGestorViews = {
                                 <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
                               </button>
                             ` : ''}
+                            <button onclick="ZGestorApp.abrirModalExcluirGuiasParcelamento(['${g.id}'])" class="p-1 rounded-lg text-rose-500 hover:text-rose-700 hover:bg-rose-50 cursor-pointer" title="Apagar esta guia do mês">
+                              <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                            </button>
                           </div>
                           ${g.data_envio_cliente ? `<div class="text-[10px] text-emerald-700 font-semibold">Enviada em ${this.formatDate(g.data_envio_cliente)}</div>` : ''}
                         </div>

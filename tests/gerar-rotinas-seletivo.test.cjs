@@ -113,3 +113,30 @@ test('obterCompetenciaPadraoAtual retorna sempre o mes anterior (inclusive virad
   assert.equal(fn(new Date(2026, 11, 1)), '11/2026'); // Dezembro 2026 -> 11/2026
   assert.equal(fn(new Date(2027, 0, 15)), '12/2026'); // Janeiro 2027 -> 12/2026
 });
+
+test('excluirGuiaParcelamento e excluirGuiasParcelamentoEmLote removem guias sem apagar o acordo', () => {
+  const db = createDbFixture();
+  db.data.parcelamentos = [
+    { id: 'parc-1', empresa_id: 'emp-1', orgao: 'RFB', modalidade: 'Simples Nacional', status: 'ATIVO' }
+  ];
+  db.data.parcelamento_guias = [
+    { id: 'pg-1', parcelamento_id: 'parc-1', empresa_id: 'emp-1', competencia: '11/2026', valor_guia: 500 },
+    { id: 'pg-2', parcelamento_id: 'parc-1', empresa_id: 'emp-1', competencia: '11/2026', valor_guia: 600 },
+    { id: 'pg-3', parcelamento_id: 'parc-1', empresa_id: 'emp-1', competencia: '12/2026', valor_guia: 700 }
+  ];
+  db.data.guias_impostos = [
+    { id: 'gi-1', parcelamento_guia_id: 'pg-1', status_envio: 'PENDENTE' },
+    { id: 'gi-2', parcelamento_guia_id: 'pg-2', status_envio: 'ENVIADA_WHATSAPP' }
+  ];
+
+  assert.equal(db.excluirGuiaParcelamento('pg-1'), true);
+  assert.equal(db.data.parcelamento_guias.length, 2);
+  assert.equal(db.data.guias_impostos.some(gi => gi.id === 'gi-1'), false);
+
+  const resLote = db.excluirGuiasParcelamentoEmLote(['pg-2', 'pg-3']);
+  assert.equal(resLote.excluidas, 2);
+  assert.equal(db.data.parcelamento_guias.length, 0);
+  // Guia já enviada ao cliente no protocolo é preservada e o acordo também
+  assert.equal(db.data.guias_impostos.some(gi => gi.id === 'gi-2'), true);
+  assert.equal(db.data.parcelamentos.length, 1);
+});
