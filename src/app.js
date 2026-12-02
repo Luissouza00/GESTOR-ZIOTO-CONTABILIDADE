@@ -4455,6 +4455,16 @@ window.ZGestorApp = {
               </label>
             </div>
 
+            <label class="flex items-start gap-2.5 p-3.5 rounded-xl bg-cyan-50/80 border border-cyan-300 cursor-pointer hover:border-cyan-500">
+              <input id="f-emp-sittax" type="checkbox" ${d.apuracao_sittax ? 'checked' : ''} class="mt-0.5 w-4 h-4 rounded text-cyan-600" />
+              <div>
+                <span class="font-bold text-cyan-950 block">⚡ Apuração do Simples Nacional feita no Sittax</span>
+                <span class="text-[11px] text-cyan-800 block mt-0.5">
+                  Exibe o card destacado <strong>⚡ Sittax</strong> nos painéis da empresa e nas tarefas para identificar facilmente quem apura pelo Sittax.
+                </span>
+              </div>
+            </label>
+
             <div>
               <label class="block font-bold text-slate-700 mb-1">Particularidades / Observações Fiscais e Contábeis</label>
               <textarea id="f-emp-obs" rows="2" class="w-full rounded-xl border border-slate-300 px-3 py-2">${d.observacoes || ''}</textarea>
@@ -4688,6 +4698,7 @@ window.ZGestorApp = {
       modelo_onboarding: document.getElementById('f-emp-modelo-onboarding')?.value || 'ABERTURA_EMPRESA',
       possui_pro_labore: document.getElementById('f-emp-prolabore').checked,
       possui_funcionarios: document.getElementById('f-emp-func').checked,
+      apuracao_sittax: Boolean(document.getElementById('f-emp-sittax')?.checked),
       observacoes: document.getElementById('f-emp-obs').value.trim()
     };
     if (dados.email) {
@@ -4704,6 +4715,18 @@ window.ZGestorApp = {
     this.closeModal();
     this.showToast(`Empresa ${salva.nome_fantasia} salva com sucesso!`, 'success');
     this.renderAll();
+  },
+
+  alternarSittaxEmpresa(empresaId) {
+    const novo = window.zgestorDB.alternarSittaxEmpresa(empresaId);
+    if (novo === null) return;
+    const emp = window.zgestorDB.data.empresas.find(e => e.id === empresaId);
+    const nome = emp ? (emp.nome_fantasia || emp.razao_social) : 'Empresa';
+    this.showToast(
+      novo ? `${nome}: marcada com card ⚡ Sittax!` : `${nome}: marcação Sittax removida.`,
+      novo ? 'success' : 'info'
+    );
+    this.renderContentOnly();
   },
 
   verOnboardingEmpresa(empresaId) {

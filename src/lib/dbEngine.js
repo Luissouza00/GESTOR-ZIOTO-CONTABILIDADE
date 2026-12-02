@@ -2723,7 +2723,8 @@
             canal_pagamento_padrao: dadosEmpresa.canal_pagamento_padrao || this.data.empresas[idx].canal_pagamento_padrao || 'PIX_PRINCIPAL',
             modelo_onboarding: dadosEmpresa.modelo_onboarding || this.data.empresas[idx].modelo_onboarding || 'ABERTURA_EMPRESA',
             possui_pro_labore: ehPF ? Boolean(dadosEmpresa.possui_pro_labore) : (dadosEmpresa.possui_pro_labore !== false),
-            possui_funcionarios: dadosEmpresa.possui_funcionarios !== undefined ? Boolean(dadosEmpresa.possui_funcionarios) : (ehPF ? true : Boolean(this.data.empresas[idx].possui_funcionarios))
+            possui_funcionarios: dadosEmpresa.possui_funcionarios !== undefined ? Boolean(dadosEmpresa.possui_funcionarios) : (ehPF ? true : Boolean(this.data.empresas[idx].possui_funcionarios)),
+            apuracao_sittax: dadosEmpresa.apuracao_sittax !== undefined ? Boolean(dadosEmpresa.apuracao_sittax) : Boolean(this.data.empresas[idx].apuracao_sittax)
           };
           if (dadosEmpresa.status === 'ATIVA' && oldStatus !== 'ATIVA') {
             const compGera = this.data.empresas[idx].competencia_inicial || this.data.competencia_ativa || '10/2026';
@@ -2763,6 +2764,7 @@
         status: dadosEmpresa.status || 'EM_ONBOARDING',
         valor_honorario_padrao: Number(dadosEmpresa.valor_honorario_padrao || 0),
         dia_vencimento_honorario: Number(dadosEmpresa.dia_vencimento_honorario || 10),
+        apuracao_sittax: Boolean(dadosEmpresa.apuracao_sittax),
         canal_pagamento_padrao: dadosEmpresa.canal_pagamento_padrao || 'PIX_PRINCIPAL',
         possui_pro_labore: ehPF ? Boolean(dadosEmpresa.possui_pro_labore) : (dadosEmpresa.possui_pro_labore !== false),
         possui_funcionarios: dadosEmpresa.possui_funcionarios !== undefined ? Boolean(dadosEmpresa.possui_funcionarios) : ehPF,
@@ -2790,6 +2792,20 @@
         `Nova empresa cadastrada: ${novaEmpresa.razao_social} (${novaEmpresa.regime_tributario}) — Pró-Labore: ${novaEmpresa.possui_pro_labore ? 'Sim' : 'Não'}, Funcionários CLT: ${novaEmpresa.possui_funcionarios ? 'Sim' : 'Não'}.`
       );
       return novaEmpresa;
+    }
+
+    alternarSittaxEmpresa(empresaId) {
+      const idx = (this.data.empresas || []).findIndex(e => e.id === empresaId);
+      if (idx === -1) return null;
+      const emp = this.data.empresas[idx];
+      emp.apuracao_sittax = !Boolean(emp.apuracao_sittax);
+      this.saveLocalData();
+      this.registrarLog(
+        'EDICAO_EMPRESA',
+        'Empresas',
+        `${emp.nome_fantasia || emp.razao_social}: apuração Simples Nacional no Sittax ${emp.apuracao_sittax ? 'ativada' : 'desativada'}.`
+      );
+      return emp.apuracao_sittax;
     }
 
     gerarChecklistPadraoEmpresa(empresaId, tipoModelo = 'ABERTURA_EMPRESA', forcarRecriar = false) {

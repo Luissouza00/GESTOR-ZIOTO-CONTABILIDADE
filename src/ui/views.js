@@ -1605,6 +1605,11 @@ window.ZGestorViews = {
                   return '<span class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-slate-100 text-slate-600">' + emp.regime_tributario + '</span>';
                 };
 
+                const badgeSittax = (emp) => {
+                  if (!emp || !emp.apuracao_sittax) return '';
+                  return '<span class="px-1.5 py-0.5 rounded text-[10px] font-extrabold bg-cyan-100 text-cyan-900 border border-cyan-400 shadow-2xs" title="Apuração do Simples Nacional realizada no Sittax">⚡ Sittax</span>';
+                };
+
                 const svgEdit = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/></svg>';
                 const svgTrash = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>';
 
@@ -1681,7 +1686,7 @@ window.ZGestorViews = {
                                           title="Selecionar tarefa p/ lote"
                                         />
                                         ${badgeSetor(t.departamento)}
-                                        ${badgeRegime(emp)}
+                                        ${badgeRegime(emp)} ${badgeSittax(emp)}
                                         ${t.tipo === 'TRIMESTRAL' ? '<span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-teal-100 text-teal-800 border border-teal-200">Trimestral</span>' : ''}
                                         ${t.modalidade_entrega === 'SEM_MOVIMENTO' ? '<span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-sky-100 text-sky-800">Sem Mov.</span>' : ''}
                                       </div>
@@ -1907,7 +1912,7 @@ window.ZGestorViews = {
                                           <div class="flex items-center gap-2 flex-wrap">
                                             <span class="text-xs font-extrabold text-slate-900">${this.escapeHtml(this.nomeEmp(emp, { comCodigo: true, fallbackObj: t }))}</span>
                                             ${badgeSetor(t.departamento)}
-                                            ${badgeRegime(emp)}
+                                            ${badgeRegime(emp)} ${badgeSittax(emp)}
                                             <span class="text-[11px] font-bold ${atrasada ? 'text-rose-600' : 'text-slate-400'}">• Prazo: ${this.formatDate(t.prazo_entrega)}</span>
                                           </div>
                                           <div class="text-xs font-semibold text-slate-700 mt-0.5 flex flex-wrap items-center gap-2">
@@ -2008,6 +2013,20 @@ window.ZGestorViews = {
                       ${sidePeekEmpresa.regime_tributario}
                     </span>
                   </div>
+                  ${sidePeekEmpresa.regime_tributario === 'Simples Nacional' || sidePeekEmpresa.apuracao_sittax ? `
+                    <div class="flex items-center justify-between">
+                      <span class="text-slate-500 flex items-center gap-1.5 font-mono text-[11px]">
+                        <span>⚡</span> Apuração SN
+                      </span>
+                      <button
+                        type="button"
+                        onclick="ZGestorApp.alternarSittaxEmpresa('${sidePeekEmpresa.id}')"
+                        title="Clique para marcar/desmarcar se esta empresa apura no Sittax"
+                        class="px-2 py-0.5 rounded-md font-extrabold text-[11px] border transition cursor-pointer ${sidePeekEmpresa.apuracao_sittax ? 'bg-cyan-100 text-cyan-900 border-cyan-400 hover:bg-cyan-200' : 'bg-white text-slate-500 border-slate-300 hover:bg-cyan-50 hover:text-cyan-800'}">
+                        ${sidePeekEmpresa.apuracao_sittax ? '⚡ No Sittax' : 'Marcar Sittax'}
+                      </button>
+                    </div>
+                  ` : ''}
                   <div class="flex items-center justify-between">
                     <span class="text-slate-500 flex items-center gap-1.5 font-mono text-[11px]">
                       <span>📅</span> Prazo Vencimento
@@ -4449,10 +4468,19 @@ window.ZGestorViews = {
                       `}
                     </td>
                     <td class="py-3 px-2.5">
-                      <div>
+                      <div class="flex flex-wrap items-center gap-1">
                         <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold border ${ehLinhaPF ? 'bg-teal-50 text-teal-800 border-teal-200' : 'bg-indigo-50 text-indigo-700 border-indigo-200'}">
                           ${this.escapeHtml(e.regime_tributario)}
                         </span>
+                        ${(e.regime_tributario === 'Simples Nacional' || e.apuracao_sittax) ? `
+                          <button
+                            type="button"
+                            onclick="ZGestorApp.alternarSittaxEmpresa('${e.id}')"
+                            title="Clique para marcar/desmarcar apuração do Simples Nacional no Sittax"
+                            class="px-2 py-0.5 rounded-full text-[10px] font-extrabold border transition cursor-pointer ${e.apuracao_sittax ? 'bg-cyan-100 text-cyan-900 border-cyan-400 hover:bg-cyan-200 shadow-2xs' : 'bg-slate-50 text-slate-500 border-slate-200 hover:bg-cyan-50 hover:text-cyan-800'}">
+                            ${e.apuracao_sittax ? '⚡ Sittax' : '+ Sittax'}
+                          </button>
+                        ` : ''}
                       </div>
                       <div class="flex flex-wrap gap-1 mt-1.5">
                         ${ehLinhaPF ? `
