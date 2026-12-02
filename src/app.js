@@ -52,6 +52,7 @@ window.ZGestorApp = {
     filtroTarefaStatus: 'TODOS',
     filtroTarefaObrigacao: 'TODOS',
     filtroTarefaBusca: '',
+    ordenacaoTarefas: 'ALFABETICA',
     filtroGuiaImpostoTipo: 'TODOS',
     filtroGuiaImpostoStatus: 'TODOS',
     filtroGuiaPreferenciaEnvio: 'TODOS',
@@ -1122,7 +1123,7 @@ window.ZGestorApp = {
     const toggleBtnEl = document.getElementById('sidebar-toggle-btn');
     const versionEl = document.getElementById('sidebar-system-version');
     const versionCollapsedEl = document.getElementById('sidebar-collapsed-version');
-    const versaoAtual = window.ZGESTOR_VERSION || 'v1.5.11';
+    const versaoAtual = window.ZGESTOR_VERSION || 'v1.5.12';
 
     if (versionEl) versionEl.textContent = versaoAtual;
     if (versionCollapsedEl) {
@@ -1580,7 +1581,7 @@ window.ZGestorApp = {
             <span>Tela: ${this.obterRotuloEscalaVisualizacao()}</span>
           </button>
           <span class="hidden lg:inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-100 text-slate-600 border border-slate-200 font-mono font-bold text-[10.5px]" title="Versão ativa do ZGestor">
-            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> ${window.ZGESTOR_VERSION || 'v1.5.11'}
+            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> ${window.ZGESTOR_VERSION || 'v1.5.12'}
           </span>
         </div>
 
@@ -1789,7 +1790,8 @@ window.ZGestorApp = {
       NAO_INICIADA: 'REABRIR',
       AGUARDANDO_DOCS: 'COBRAR_DOCS',
       EM_ANDAMENTO: 'EM_ANDAMENTO',
-      ENTREGUE: 'ENTREGUE_NORMAL'
+      ENTREGUE: 'ENTREGUE_NORMAL',
+      SEM_MOVIMENTO: 'SEM_MOVIMENTO'
     };
     const acao = mapAcao[colunaKey];
     if (acao) {
@@ -1872,6 +1874,7 @@ window.ZGestorApp = {
     const doGrupo = visiveis.filter(t => {
       let st = db.obterStatusSimplesTarefa(t);
       if (st === 'CONFERIDO') st = 'ENTREGUE';
+      if (st === 'ENTREGUE' && t.modalidade_entrega === 'SEM_MOVIMENTO') st = 'SEM_MOVIMENTO';
       return st === grupoKey;
     });
     const set = new Set(Array.isArray(this.state.tarefasSelecionadas) ? this.state.tarefasSelecionadas : []);
@@ -5378,7 +5381,7 @@ window.ZGestorApp = {
 
   async importarPDFCadastro(modulo) {
     try {
-      const { abrirImportacao } = await import('./lib/importarDocumento.mjs?v=1.5.11');
+      const { abrirImportacao } = await import('./lib/importarDocumento.mjs?v=1.5.12');
       abrirImportacao(modulo);
     } catch (err) {
       this.showToast('Não foi possível abrir o leitor de PDFs. Recarregue a página e tente novamente.', 'error');

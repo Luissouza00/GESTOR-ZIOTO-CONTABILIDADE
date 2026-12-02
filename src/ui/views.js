@@ -695,7 +695,9 @@ window.ZGestorViews = {
       } else if (fStatus === 'EM_ANDAMENTO') {
         lista = lista.filter(t => db.obterStatusSimplesTarefa(t) === 'EM_ANDAMENTO');
       } else if (fStatus === 'ENTREGUE') {
-        lista = lista.filter(t => db.obterStatusSimplesTarefa(t) === 'ENTREGUE');
+        lista = lista.filter(t => db.obterStatusSimplesTarefa(t) === 'ENTREGUE' && t.modalidade_entrega !== 'SEM_MOVIMENTO');
+      } else if (fStatus === 'SEM_MOVIMENTO') {
+        lista = lista.filter(t => db.obterStatusSimplesTarefa(t) === 'ENTREGUE' && t.modalidade_entrega === 'SEM_MOVIMENTO');
       } else if (fStatus === 'PENDENTES_GERAL') {
         lista = lista.filter(t => !t.data_entrega);
       } else if (fStatus === 'ATRASADAS') {
@@ -725,7 +727,38 @@ window.ZGestorViews = {
         );
       });
     }
-    lista.sort((a, b) => (a.prazo_entrega || '').localeCompare(b.prazo_entrega || ''));
+    const ordemTarefas = appState.ordenacaoTarefas || 'ALFABETICA';
+    lista.sort((a, b) => {
+      const empA = this.obterEmp(db, a.empresa_id, a);
+      const empB = this.obterEmp(db, b.empresa_id, b);
+      const nomeA = String(this.nomeEmp(empA, { fallbackObj: a }) || '');
+      const nomeB = String(this.nomeEmp(empB, { fallbackObj: b }) || '');
+
+      if (ordemTarefas === 'CHAMADA') {
+        const codA = empA ? this.codLimpo(empA.codigo_interno) : '';
+        const codB = empB ? this.codLimpo(empB.codigo_interno) : '';
+        if (codA && !codB) return -1;
+        if (!codA && codB) return 1;
+        if (codA && codB) {
+          const cmpCod = String(codA).localeCompare(String(codB), 'pt-BR', { numeric: true, sensitivity: 'base' });
+          if (cmpCod !== 0) return cmpCod;
+        }
+        const cmpNome = nomeA.localeCompare(nomeB, 'pt-BR', { sensitivity: 'base' });
+        if (cmpNome !== 0) return cmpNome;
+      } else if (ordemTarefas === 'PRAZO') {
+        const cmpPrazo = (a.prazo_entrega || '').localeCompare(b.prazo_entrega || '');
+        if (cmpPrazo !== 0) return cmpPrazo;
+        const cmpNome = nomeA.localeCompare(nomeB, 'pt-BR', { sensitivity: 'base' });
+        if (cmpNome !== 0) return cmpNome;
+      } else {
+        const cmpNome = nomeA.localeCompare(nomeB, 'pt-BR', { sensitivity: 'base' });
+        if (cmpNome !== 0) return cmpNome;
+      }
+
+      const cmpTit = String(a.titulo || '').localeCompare(String(b.titulo || ''), 'pt-BR', { sensitivity: 'base' });
+      if (cmpTit !== 0) return cmpTit;
+      return (a.prazo_entrega || '').localeCompare(b.prazo_entrega || '');
+    });
 
     // Contadores rápidos da competência (uma única passada O(N))
     const todasComp = db.getTarefasVisiveis(rlsAtivo).filter(t => t.competencia === comp);
@@ -1310,6 +1343,15 @@ window.ZGestorViews = {
                 <option value="MENSAL" ${fModalidade === 'MENSAL' ? 'selected' : ''}>Apenas Mensais (Rotina)</option>
                 <option value="AVULSA" ${fModalidade === 'AVULSA' ? 'selected' : ''}>Apenas Avulsas (Solicitação)</option>
               </select>
+
+              <select
+                onchange="ZGestorApp.setFiltro('ordenacaoTarefas', this.value)"
+                title="Ordenar rotinas e empresas"
+                class="rounded-xl bg-white border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-800">
+                <option value="ALFABETICA" ${ordemTarefas === 'ALFABETICA' ? 'selected' : ''}>🔤 Ordem Alfabética (A–Z)</option>
+                <option value="CHAMADA" ${ordemTarefas === 'CHAMADA' ? 'selected' : ''}>🔢 Nº de Chamada</option>
+                <option value="PRAZO" ${ordemTarefas === 'PRAZO' ? 'selected' : ''}>📅 Prazo de Entrega</option>
+              </select>
             </div>
 
             <!-- SELETOR DE VISUALIZAÇÃO MODERNO: LISTA | KANBAN | CALENDÁRIO -->
@@ -1488,7 +1530,8 @@ window.ZGestorViews = {
                   { key: 'PENDENTE', label: 'Pendentes', dot: 'bg-rose-500', headerBg: 'bg-rose-50/80 border-rose-200', badge: 'bg-rose-200 text-rose-900' },
                   { key: 'AGUARDANDO_DOCS', label: 'Aguardando Docs', dot: 'bg-amber-500', headerBg: 'bg-amber-50/80 border-amber-200', badge: 'bg-amber-200 text-amber-900' },
                   { key: 'EM_ANDAMENTO', label: 'Em Andamento', dot: 'bg-sky-500', headerBg: 'bg-sky-50/80 border-sky-200', badge: 'bg-sky-200 text-sky-900' },
-                  { key: 'ENTREGUE', label: 'Concluídas', dot: 'bg-emerald-500', headerBg: 'bg-emerald-50/80 border-emerald-200', badge: 'bg-emerald-200 text-emerald-900' }
+                  { key: 'ENTREGUE', label: 'Concluídas (Normal)', dot: 'bg-emerald-500', headerBg: 'bg-emerald-50/80 border-emerald-200', badge: 'bg-emerald-200 text-emerald-900' },
+                  { key: 'SEM_MOVIMENTO', label: 'Sem Movimento', dot: 'bg-indigo-500', headerBg: 'bg-indigo-50/80 border-indigo-200', badge: 'bg-indigo-100 text-indigo-800' }
                 ];
 
                 const badgeSetor = (dept) => {
@@ -1516,6 +1559,7 @@ window.ZGestorViews = {
                   const itemT = lista[i];
                   let stKey = db.obterStatusSimplesTarefa(itemT);
                   if (stKey === 'CONFERIDO') stKey = 'ENTREGUE';
+                  if (stKey === 'ENTREGUE' && itemT.modalidade_entrega === 'SEM_MOVIMENTO') stKey = 'SEM_MOVIMENTO';
                   const bucket = porGrupo.get(stKey) || porGrupo.get('NAO_INICIADA');
                   bucket.push(itemT);
                 }
@@ -1526,7 +1570,7 @@ window.ZGestorViews = {
                 if (modo === 'kanban') {
                   return `
                     ${barraLoteHtml}
-                    <div class="grid grid-cols-1 md:grid-cols-2 ${sidePeekTarefa ? '2xl:grid-cols-5' : 'xl:grid-cols-5'} gap-3 items-start">
+                    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 ${sidePeekTarefa ? '2xl:grid-cols-6' : 'xl:grid-cols-6'} gap-3 items-start">
                       ${colunas.map(col => {
                         const cards = porGrupo.get(col.key) || [];
                         const todosColMarcados = cards.length > 0 && cards.every(c => selecionadasSet.has(c.id));
@@ -1615,16 +1659,16 @@ window.ZGestorViews = {
 
                                     <div class="pt-2 border-t border-slate-100 flex items-center justify-between gap-1" onclick="event.stopPropagation()">
                                       <div class="flex items-center gap-1 flex-wrap">
-                                        ${col.key !== 'ENTREGUE' ? `
+                                        ${(col.key !== 'ENTREGUE' && col.key !== 'SEM_MOVIMENTO') ? `
                                           <button type="button" onclick="ZGestorApp.marcarEtapaRapida('${t.id}', 'PENDENTE')" class="px-1.5 py-0.5 rounded text-[10px] font-bold border cursor-pointer ${col.key === 'PENDENTE' ? 'bg-rose-600 text-white border-rose-700' : 'bg-rose-50 hover:bg-rose-100 text-rose-800 border-rose-200'}">Pendente</button>
                                         ` : ''}
-                                        ${col.key !== 'AGUARDANDO_DOCS' && col.key !== 'ENTREGUE' ? `
+                                        ${(col.key !== 'AGUARDANDO_DOCS' && col.key !== 'ENTREGUE' && col.key !== 'SEM_MOVIMENTO') ? `
                                           <button type="button" onclick="ZGestorApp.marcarEtapaRapida('${t.id}', 'COBRAR_DOCS')" class="px-1.5 py-0.5 rounded bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-[10px] font-bold cursor-pointer">Docs</button>
                                         ` : ''}
-                                        ${col.key !== 'EM_ANDAMENTO' && col.key !== 'ENTREGUE' ? `
+                                        ${(col.key !== 'EM_ANDAMENTO' && col.key !== 'ENTREGUE' && col.key !== 'SEM_MOVIMENTO') ? `
                                           <button type="button" onclick="ZGestorApp.marcarEtapaRapida('${t.id}', 'EM_ANDAMENTO')" class="px-1.5 py-0.5 rounded bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-200 text-[10px] font-bold cursor-pointer">Fazendo</button>
                                         ` : ''}
-                                        ${col.key !== 'ENTREGUE' ? `
+                                        ${(col.key !== 'ENTREGUE' && col.key !== 'SEM_MOVIMENTO') ? `
                                           <button type="button" onclick="ZGestorApp.marcarEtapaRapida('${t.id}', 'ENTREGUE_NORMAL')" class="px-1.5 py-0.5 rounded bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-[10px] font-bold cursor-pointer">✓ Normal</button>
                                           <button type="button" onclick="ZGestorApp.marcarEtapaRapida('${t.id}', 'SEM_MOVIMENTO')" class="px-1.5 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 text-[10px] font-bold cursor-pointer">S/ Mov.</button>
                                         ` : `
@@ -5736,7 +5780,7 @@ window.ZGestorViews = {
           <div class="zg-auth-footer mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-400">
             <span>ZGestor Enterprise PWA</span>
             <span class="zg-auth-version inline-flex items-center gap-1 font-mono font-semibold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
-              <span class="zg-auth-dot w-1.5 h-1.5 rounded-full bg-emerald-500" style="width:6px;height:6px;"></span> ${window.ZGESTOR_VERSION || 'v1.5.11'}
+              <span class="zg-auth-dot w-1.5 h-1.5 rounded-full bg-emerald-500" style="width:6px;height:6px;"></span> ${window.ZGESTOR_VERSION || 'v1.5.12'}
             </span>
           </div>
         </div>
