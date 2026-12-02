@@ -6940,6 +6940,29 @@
       );
     }
 
+    ehTarefaTransmissaoObrigacao(t) {
+      if (!t) return false;
+      const tit = String(t.titulo || '').toLowerCase();
+      return (
+        tit.includes('transmiss') ||
+        tit.includes('pgdas') ||
+        tit.includes('simples nacional') ||
+        tit.includes('destda') ||
+        tit.includes('sedif') ||
+        tit.includes('sped') ||
+        tit.includes('efd') ||
+        tit.includes('mit') ||
+        tit.includes('dctf') ||
+        tit.includes('reinf') ||
+        tit.includes('ecd') ||
+        tit.includes('ecf') ||
+        tit.includes('defis') ||
+        tit.includes('dasn') ||
+        tit.includes('dirf') ||
+        tit.includes('esocial')
+      );
+    }
+
     marcarTarefaParaRetificar(tarefaId, opcoes = {}) {
       const idx = (this.data.tarefas || []).findIndex(t => t && t.id === tarefaId);
       if (idx === -1) throw new Error('Tarefa não encontrada.');

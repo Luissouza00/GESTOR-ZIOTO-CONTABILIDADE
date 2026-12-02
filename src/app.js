@@ -52,6 +52,7 @@ window.ZGestorApp = {
     filtroTarefaStatus: 'TODOS',
     filtroTarefaObrigacao: 'TODOS',
     filtroTarefaBusca: '',
+    filtroTarefaTransmissao: 'TODAS',
     ordenacaoTarefas: 'ALFABETICA',
     filtroGuiaImpostoTipo: 'TODOS',
     filtroGuiaImpostoStatus: 'TODOS',
@@ -1123,7 +1124,7 @@ window.ZGestorApp = {
     const toggleBtnEl = document.getElementById('sidebar-toggle-btn');
     const versionEl = document.getElementById('sidebar-system-version');
     const versionCollapsedEl = document.getElementById('sidebar-collapsed-version');
-    const versaoAtual = window.ZGESTOR_VERSION || 'v1.5.13';
+    const versaoAtual = window.ZGESTOR_VERSION || 'v1.5.14';
 
     if (versionEl) versionEl.textContent = versaoAtual;
     if (versionCollapsedEl) {
@@ -1581,7 +1582,7 @@ window.ZGestorApp = {
             <span>Tela: ${this.obterRotuloEscalaVisualizacao()}</span>
           </button>
           <span class="hidden lg:inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-100 text-slate-600 border border-slate-200 font-mono font-bold text-[10.5px]" title="Versão ativa do ZGestor">
-            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> ${window.ZGESTOR_VERSION || 'v1.5.13'}
+            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> ${window.ZGESTOR_VERSION || 'v1.5.14'}
           </span>
         </div>
 
@@ -1813,6 +1814,7 @@ window.ZGestorApp = {
     const fModalidade = this.state.filtroTarefaModalidade || 'TODOS';
     const fObrigacao = this.state.filtroTarefaObrigacao || 'TODOS';
     const fStatus = this.state.filtroTarefaStatus || 'TODOS';
+    const fTransmissao = this.state.filtroTarefaTransmissao || 'TODAS';
     const fBusca = String(this.state.filtroTarefaBusca || '').toLowerCase().trim();
 
     let lista = db.getTarefasVisiveis(rlsAtivo).filter(t => t.competencia === comp);
@@ -1826,6 +1828,8 @@ window.ZGestorApp = {
     if (fCliente !== 'TODOS') lista = lista.filter(t => t.empresa_id === fCliente);
     if (fModalidade !== 'TODOS') lista = lista.filter(t => t.tipo === fModalidade);
     if (fObrigacao !== 'TODOS') lista = lista.filter(t => (t.titulo || '') === fObrigacao);
+    if (fTransmissao === 'TRANSMISSOES') lista = lista.filter(t => db.ehTarefaTransmissaoObrigacao(t));
+    else if (fTransmissao === 'OUTRAS') lista = lista.filter(t => !db.ehTarefaTransmissaoObrigacao(t));
     if (fStatus !== 'TODOS') {
       if (fStatus === 'PENDENTES_GERAL') lista = lista.filter(t => !t.data_entrega);
       else if (fStatus === 'ATRASADAS') lista = lista.filter(t => !t.data_entrega && t.prazo_entrega < hoje);
@@ -5581,7 +5585,7 @@ window.ZGestorApp = {
 
   async importarPDFCadastro(modulo) {
     try {
-      const { abrirImportacao } = await import('./lib/importarDocumento.mjs?v=1.5.13');
+      const { abrirImportacao } = await import('./lib/importarDocumento.mjs?v=1.5.14');
       abrirImportacao(modulo);
     } catch (err) {
       this.showToast('Não foi possível abrir o leitor de PDFs. Recarregue a página e tente novamente.', 'error');

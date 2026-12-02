@@ -659,6 +659,7 @@ window.ZGestorViews = {
     const fModalidade = appState.filtroTarefaModalidade || 'TODOS';
     const fObrigacao = appState.filtroTarefaObrigacao || 'TODOS';
     const fStatus = appState.filtroTarefaStatus || 'TODOS';
+    const fTransmissao = appState.filtroTarefaTransmissao || 'TODAS';
     const fBusca = (appState.filtroTarefaBusca || '').toLowerCase().trim();
     const fGuiaTipo = appState.filtroGuiaImpostoTipo || 'TODOS';
     const fGuiaStatus = appState.filtroGuiaImpostoStatus || 'TODOS';
@@ -685,6 +686,8 @@ window.ZGestorViews = {
     if (fCliente !== 'TODOS') lista = lista.filter(t => t.empresa_id === fCliente);
     if (fModalidade !== 'TODOS') lista = lista.filter(t => t.tipo === fModalidade);
     if (fObrigacao !== 'TODOS') lista = lista.filter(t => (t.titulo || '') === fObrigacao);
+    if (fTransmissao === 'TRANSMISSOES') lista = lista.filter(t => db.ehTarefaTransmissaoObrigacao(t));
+    else if (fTransmissao === 'OUTRAS') lista = lista.filter(t => !db.ehTarefaTransmissaoObrigacao(t));
     if (fStatus !== 'TODOS') {
       if (fStatus === 'NAO_INICIADA') {
         lista = lista.filter(t => db.obterStatusSimplesTarefa(t) === 'NAO_INICIADA');
@@ -1352,6 +1355,27 @@ window.ZGestorViews = {
                 <option value="CHAMADA" ${ordemTarefas === 'CHAMADA' ? 'selected' : ''}>🔢 Nº de Chamada</option>
                 <option value="PRAZO" ${ordemTarefas === 'PRAZO' ? 'selected' : ''}>📅 Prazo de Entrega</option>
               </select>
+
+              <div class="inline-flex items-center p-0.5 rounded-xl bg-slate-100 border border-slate-200 gap-0.5">
+                <button
+                  type="button"
+                  onclick="ZGestorApp.setFiltro('filtroTarefaTransmissao', 'TODAS')"
+                  class="px-2.5 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer ${fTransmissao === 'TODAS' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-600 hover:text-slate-900'}">
+                  Todas
+                </button>
+                <button
+                  type="button"
+                  onclick="ZGestorApp.setFiltro('filtroTarefaTransmissao', 'TRANSMISSOES')"
+                  class="px-2.5 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer ${fTransmissao === 'TRANSMISSOES' ? 'bg-violet-600 text-white shadow-2xs' : 'text-violet-800 hover:bg-violet-100'}">
+                  📡 Transmissões
+                </button>
+                <button
+                  type="button"
+                  onclick="ZGestorApp.setFiltro('filtroTarefaTransmissao', 'OUTRAS')"
+                  class="px-2.5 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer ${fTransmissao === 'OUTRAS' ? 'bg-slate-800 text-white shadow-2xs' : 'text-slate-600 hover:text-slate-900'}">
+                  📋 Demais Rotinas
+                </button>
+              </div>
             </div>
 
             <!-- SELETOR DE VISUALIZAÇÃO MODERNO: LISTA | KANBAN | CALENDÁRIO -->
@@ -1607,12 +1631,13 @@ window.ZGestorViews = {
                                 const atrasada = !t.data_entrega && t.prazo_entrega && t.prazo_entrega < hoje;
                                 const isAtivo = sidePeekTarefa && sidePeekTarefa.id === t.id;
                                 const isChecked = selecionadasSet.has(t.id);
+                                const ehTransm = db.ehTarefaTransmissaoObrigacao(t);
                                 return `
                                   <div
                                     draggable="true"
                                     ondragstart="ZGestorApp.onDragStartTarefa(event, '${t.id}')"
                                     onclick="ZGestorApp.abrirNotionSidePeek('${t.id}')"
-                                    class="bg-white p-3 rounded-xl border transition shadow-2xs hover:shadow-md cursor-pointer space-y-2 ${isChecked ? 'border-indigo-600 ring-2 ring-indigo-300 bg-indigo-50/20' : isAtivo ? 'border-indigo-500 ring-2 ring-indigo-200' : atrasada ? 'border-rose-300 bg-rose-50/20' : 'border-slate-200 hover:border-indigo-300'}">
+                                    class="bg-white p-3 rounded-xl border transition shadow-2xs hover:shadow-md cursor-pointer space-y-2 ${ehTransm ? 'border-l-4 border-l-violet-600 bg-violet-50/30 ' : ''}${isChecked ? 'border-indigo-600 ring-2 ring-indigo-300 bg-indigo-50/20' : isAtivo ? 'border-indigo-500 ring-2 ring-indigo-200' : atrasada ? 'border-rose-300 bg-rose-50/20' : ehTransm ? 'border-violet-200 hover:border-violet-400' : 'border-slate-200 hover:border-indigo-300'}">
                                     <div class="flex items-center justify-between gap-1.5">
                                       <div class="flex items-center gap-1.5 flex-wrap">
                                         <input
@@ -1638,6 +1663,7 @@ window.ZGestorViews = {
                                         ${emp && this.codLimpo(emp.codigo_interno) ? `<span class="font-mono font-extrabold bg-indigo-50 px-1 py-0.2 rounded mr-1">${this.escapeHtml(this.codLimpo(emp.codigo_interno))}</span>` : ''}${this.escapeHtml(this.nomeEmp(emp, { fallbackObj: t }))}
                                       </div>
                                       <div class="text-xs font-extrabold text-slate-900 leading-snug mt-0.5 flex flex-wrap items-center gap-1.5">
+                                        ${ehTransm ? '<span class="px-1.5 py-0.5 rounded text-[10px] font-extrabold bg-violet-100 text-violet-800 border border-violet-300">📡 Transmissão</span>' : ''}
                                         <span>${this.escapeHtml(t.titulo)}</span>
                                         ${renderBadgeIcmsAoLadoDestda(t)}
                                       </div>
@@ -1830,8 +1856,9 @@ window.ZGestorViews = {
                                 const isAtivo = sidePeekTarefa && sidePeekTarefa.id === t.id;
                                 const isChecked = selecionadasSet.has(t.id);
                                 const stLinha = db.obterStatusSimplesTarefa(t);
+                                const ehTransmLista = db.ehTarefaTransmissaoObrigacao(t);
                                 return `
-                                  <div class="px-4 py-3 flex flex-col md:flex-row md:items-center justify-between gap-3 hover:bg-slate-50/90 transition ${isChecked ? 'bg-indigo-50/50' : isAtivo ? 'bg-indigo-50/60' : ''}">
+                                  <div class="px-4 py-3 flex flex-col md:flex-row md:items-center justify-between gap-3 hover:bg-slate-50/90 transition ${ehTransmLista ? 'border-l-4 border-l-violet-600 bg-violet-50/35 ' : ''}${isChecked ? 'bg-indigo-50/50' : isAtivo ? 'bg-indigo-50/60' : ''}">
                                     <div class="flex items-start gap-2.5 min-w-0 flex-1">
                                       <div class="pt-1 shrink-0" onclick="event.stopPropagation()">
                                         <input
@@ -1852,6 +1879,7 @@ window.ZGestorViews = {
                                             <span class="text-[11px] font-bold ${atrasada ? 'text-rose-600' : 'text-slate-400'}">• Prazo: ${this.formatDate(t.prazo_entrega)}</span>
                                           </div>
                                           <div class="text-xs font-semibold text-slate-700 mt-0.5 flex flex-wrap items-center gap-2">
+                                            ${ehTransmLista ? '<span class="px-1.5 py-0.5 rounded-md text-[10px] font-extrabold bg-violet-100 text-violet-800 border border-violet-300">📡 Transmissão</span>' : ''}
                                             <span>${this.escapeHtml(t.titulo)}</span>
                                             ${renderBadgeIcmsAoLadoDestda(t)}
                                           </div>
@@ -5780,7 +5808,7 @@ window.ZGestorViews = {
           <div class="zg-auth-footer mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-400">
             <span>ZGestor Enterprise PWA</span>
             <span class="zg-auth-version inline-flex items-center gap-1 font-mono font-semibold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
-              <span class="zg-auth-dot w-1.5 h-1.5 rounded-full bg-emerald-500" style="width:6px;height:6px;"></span> ${window.ZGESTOR_VERSION || 'v1.5.13'}
+              <span class="zg-auth-dot w-1.5 h-1.5 rounded-full bg-emerald-500" style="width:6px;height:6px;"></span> ${window.ZGESTOR_VERSION || 'v1.5.14'}
             </span>
           </div>
         </div>
