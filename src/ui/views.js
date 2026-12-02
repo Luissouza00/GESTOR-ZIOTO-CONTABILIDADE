@@ -1332,11 +1332,43 @@ window.ZGestorViews = {
 
               <select
                 onchange="ZGestorApp.setFiltro('filtroTarefaObrigacao', this.value)"
-                class="rounded-xl bg-white border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-800 max-w-[260px]">
+                class="rounded-xl bg-white border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-800 max-w-[280px]">
                 <option value="TODOS" ${fObrigacao === 'TODOS' ? 'selected' : ''}>Todas as Obrigações / Etapas</option>
-                ${Array.from(new Set(todasComp.map(t => t.titulo).filter(Boolean))).sort().map(tit => `
-                  <option value="${this.escapeHtml(tit)}" ${fObrigacao === tit ? 'selected' : ''}>${this.escapeHtml(tit)}</option>
-                `).join('')}
+                ${(() => {
+                  const setoresOrdem = [
+                    { key: 'FISCAL', label: '📂 Fiscal' },
+                    { key: 'CONTABIL', label: '📘 Contábil' },
+                    { key: 'PESSOAL', label: '👥 Pessoal (DP)' },
+                    { key: 'FINANCEIRO', label: '💰 Financeiro' },
+                    { key: 'SOCIETARIO', label: '🏛️ Societário' }
+                  ];
+                  const porSetor = new Map();
+                  const fonteObrig = fDeptAtual !== 'TODOS'
+                    ? todasComp.filter(t => t.departamento === fDeptAtual)
+                    : todasComp;
+                  for (let i = 0; i < fonteObrig.length; i++) {
+                    const t = fonteObrig[i];
+                    if (!t || !t.titulo) continue;
+                    const dep = t.departamento || 'OUTROS';
+                    if (!porSetor.has(dep)) porSetor.set(dep, new Set());
+                    porSetor.get(dep).add(t.titulo);
+                  }
+                  const chavesExtras = Array.from(porSetor.keys()).filter(k => !setoresOrdem.some(s => s.key === k));
+                  const grupos = [
+                    ...setoresOrdem,
+                    ...chavesExtras.map(k => ({ key: k, label: `📁 ${k}` }))
+                  ];
+                  return grupos.map(g => {
+                    const titulosSet = porSetor.get(g.key);
+                    if (!titulosSet || titulosSet.size === 0) return '';
+                    const titulosOrd = Array.from(titulosSet).sort((a, b) => a.localeCompare(b, 'pt-BR', { sensitivity: 'base' }));
+                    return `
+                      <optgroup label="${this.escapeHtml(g.label)}">
+                        ${titulosOrd.map(tit => `<option value="${this.escapeHtml(tit)}" ${fObrigacao === tit ? 'selected' : ''}>${this.escapeHtml(tit)}</option>`).join('')}
+                      </optgroup>
+                    `;
+                  }).join('');
+                })()}
               </select>
 
               <select
@@ -5808,7 +5840,7 @@ window.ZGestorViews = {
           <div class="zg-auth-footer mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-400">
             <span>ZGestor Enterprise PWA</span>
             <span class="zg-auth-version inline-flex items-center gap-1 font-mono font-semibold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
-              <span class="zg-auth-dot w-1.5 h-1.5 rounded-full bg-emerald-500" style="width:6px;height:6px;"></span> ${window.ZGESTOR_VERSION || 'v1.5.14'}
+              <span class="zg-auth-dot w-1.5 h-1.5 rounded-full bg-emerald-500" style="width:6px;height:6px;"></span> ${window.ZGESTOR_VERSION || 'v1.5.15'}
             </span>
           </div>
         </div>
