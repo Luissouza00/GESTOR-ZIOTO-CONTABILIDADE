@@ -1123,7 +1123,7 @@ window.ZGestorApp = {
     const toggleBtnEl = document.getElementById('sidebar-toggle-btn');
     const versionEl = document.getElementById('sidebar-system-version');
     const versionCollapsedEl = document.getElementById('sidebar-collapsed-version');
-    const versaoAtual = window.ZGESTOR_VERSION || 'v1.5.12';
+    const versaoAtual = window.ZGESTOR_VERSION || 'v1.5.13';
 
     if (versionEl) versionEl.textContent = versaoAtual;
     if (versionCollapsedEl) {
@@ -1581,7 +1581,7 @@ window.ZGestorApp = {
             <span>Tela: ${this.obterRotuloEscalaVisualizacao()}</span>
           </button>
           <span class="hidden lg:inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-100 text-slate-600 border border-slate-200 font-mono font-bold text-[10.5px]" title="Versão ativa do ZGestor">
-            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> ${window.ZGESTOR_VERSION || 'v1.5.12'}
+            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> ${window.ZGESTOR_VERSION || 'v1.5.13'}
           </span>
         </div>
 
@@ -2798,20 +2798,220 @@ window.ZGestorApp = {
   },
 
   gerarHonorariosMesAtual() {
-    try {
-      const comp = this.state.competencia;
-      const sub = window.zgestorDB.obterMesSubsequente(comp);
-      const qtd = window.zgestorDB.gerarHonorariosCompetencia(comp);
-      window.zgestorDB.sincronizarSaldosAnterioresHonorarios(comp);
-      if (qtd > 0) {
-        this.showToast(`${qtd} honorários da competência ${comp} gerados com vencimento em ${sub.label}!`, 'success');
+    this.openModalGerarHonorarios();
+  },
+
+  _obterOpcoesGerarHonorariosModal() {
+    const st = this._gerarHonorariosModalState;
+    if (!st) return null;
+    if (st.modoEmpresas === 'SELECIONADAS' && (!st.empresaIds || st.empresaIds.length === 0)) {
+      return { invalido: 'Selecione ao menos uma empresa.' };
+    }
+    return {
+      empresaIds: st.modoEmpresas === 'SELECIONADAS' ? [...st.empresaIds] : null,
+      regimes: st.modoEmpresas === 'TODAS' && st.regime && st.regime !== 'TODOS' ? [st.regime] : null
+    };
+  },
+
+  _atualizarUIGerarHonorarios() {
+    const st = this._gerarHonorariosModalState;
+    const db = window.zgestorDB;
+    const V = window.ZGestorViews;
+    if (!st || !db || !V) return;
+
+    const wrapEmp = document.getElementById('gerar-hon-wrap-empresas');
+    if (wrapEmp) wrapEmp.classList.toggle('hidden', st.modoEmpresas !== 'SELECIONADAS');
+    const wrapReg = document.getElementById('gerar-hon-wrap-regime');
+    if (wrapReg) wrapReg.classList.toggle('hidden', st.modoEmpresas !== 'TODAS');
+
+    const listaEmpEl = document.getElementById('gerar-hon-empresas-lista');
+    if (listaEmpEl) {
+      const empresasAtivas = db.data.empresas
+        .filter(e => e.status === 'ATIVA' || e.status === 'EM_ONBOARDING')
+        .sort((a, b) => String(V.codLimpo(a.codigo_interno) || '').localeCompare(String(V.codLimpo(b.codigo_interno) || ''), 'pt-BR', { numeric: true }) || (a.nome_fantasia || '').localeCompare(b.nome_fantasia || ''));
+      const q = (st.buscaEmpresa || '').toLowerCase().trim();
+      const filtradas = q
+        ? empresasAtivas.filter(e => `${e.codigo_interno || ''} ${e.nome_fantasia || ''} ${e.razao_social || ''} ${e.cnpj || ''}`.toLowerCase().includes(q))
+        : empresasAtivas;
+      const selSet = new Set(st.empresaIds || []);
+
+      listaEmpEl.innerHTML = filtradas.length === 0
+        ? '<div class="text-center py-4 text-slate-400">Nenhuma empresa encontrada para essa busca.</div>'
+        : filtradas.map(e => {
+            const checked = selSet.has(e.id);
+            const cod = V.codLimpo(e.codigo_interno);
+            const valPadrao = Number(e.valor_honorario_padrao || 0);
+            return `
+              <label class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border cursor-pointer transition ${checked ? 'bg-indigo-50 border-indigo-300 text-indigo-950' : 'bg-white border-slate-200 hover:bg-slate-50 text-slate-700'}">
+                <span class="flex items-center gap-2 min-w-0">
+                  <input type="checkbox" ${checked ? 'checked' : ''} onchange="ZGestorApp.toggleEmpresaGerarHonorarios('${e.id}', this.checked)" class="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500" />
+                  <span class="truncate font-semibold">${cod ? `<span class="font-mono text-[10px] px-1 py-0.5 rounded bg-slate-100 text-slate-700 mr-1">${V.escapeHtml(cod)}</span>` : ''}${V.escapeHtml(e.nome_fantasia || e.razao_social)}</span>
+                </span>
+                <span class="flex items-center gap-1.5 shrink-0">
+                  <span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700">${V.formatCurrency(valPadrao)}</span>
+                  <span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">${V.escapeHtml(e.regime_tributario || '')}</span>
+                </span>
+              </label>
+            `;
+          }).join('');
+    }
+
+    const previewEl = document.getElementById('gerar-hon-preview-box');
+    const btnConfirmar = document.getElementById('btn-confirmar-gerar-hon');
+    const opts = this._obterOpcoesGerarHonorariosModal();
+    if (previewEl) {
+      if (opts && opts.invalido) {
+        previewEl.className = 'p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-semibold';
+        previewEl.textContent = opts.invalido;
+        if (btnConfirmar) btnConfirmar.disabled = true;
       } else {
-        this.showToast(`Honorários e saldos anteriores da competência ${comp} sincronizados.`, 'info');
+        const qtdPrevista = db.gerarHonorariosCompetencia(st.comp, { ...opts, apenasPreview: true });
+        if (qtdPrevista > 0) {
+          previewEl.className = 'p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs font-semibold';
+          previewEl.innerHTML = `Serão gerados <strong>${qtdPrevista}</strong> novo(s) honorário(s) mensais na competência <strong>${V.escapeHtml(st.comp)}</strong>.`;
+        } else {
+          previewEl.className = 'p-3 rounded-xl bg-slate-50 border border-slate-200 text-slate-600 text-xs font-semibold';
+          previewEl.textContent = `Todos os honorários mensais para o filtro selecionado em ${st.comp} já foram gerados.`;
+        }
+        if (btnConfirmar) btnConfirmar.disabled = false;
+      }
+    }
+  },
+
+  setModoEmpresasGerarHonorarios(modo) {
+    if (!this._gerarHonorariosModalState) return;
+    this._gerarHonorariosModalState.modoEmpresas = modo;
+    this._atualizarUIGerarHonorarios();
+  },
+
+  setBuscaEmpresaGerarHonorarios(valor) {
+    if (!this._gerarHonorariosModalState) return;
+    this._gerarHonorariosModalState.buscaEmpresa = valor || '';
+    this._atualizarUIGerarHonorarios();
+  },
+
+  toggleEmpresaGerarHonorarios(empresaId, marcada) {
+    const st = this._gerarHonorariosModalState;
+    if (!st) return;
+    const set = new Set(st.empresaIds || []);
+    if (marcada) set.add(empresaId);
+    else set.delete(empresaId);
+    st.empresaIds = [...set];
+    this._atualizarUIGerarHonorarios();
+  },
+
+  setRegimeGerarHonorarios(regime) {
+    if (!this._gerarHonorariosModalState) return;
+    this._gerarHonorariosModalState.regime = regime || 'TODOS';
+    this._atualizarUIGerarHonorarios();
+  },
+
+  confirmarGerarHonorariosModal() {
+    try {
+      const st = this._gerarHonorariosModalState;
+      const db = window.zgestorDB;
+      if (!st || !db) return;
+      const opts = this._obterOpcoesGerarHonorariosModal();
+      if (opts && opts.invalido) {
+        this.showToast(opts.invalido, 'warning');
+        return;
+      }
+      const sub = db.obterMesSubsequente(st.comp);
+      const geracaoTotal = !opts.empresaIds && !opts.regimes;
+      const qtd = db.gerarHonorariosCompetencia(st.comp, geracaoTotal ? {} : opts);
+      if (geracaoTotal) {
+        db.sincronizarSaldosAnterioresHonorarios(st.comp);
+      }
+      this.closeModal();
+      this._gerarHonorariosModalState = null;
+      if (qtd > 0) {
+        this.showToast(`${qtd} honorário(s) da competência ${st.comp} gerados com vencimento em ${sub.label}!`, 'success');
+      } else {
+        this.showToast(`Honorários da competência ${st.comp} já estavam gerados para as empresas selecionadas.`, 'info');
       }
       this.renderAll();
     } catch (e) {
       this.showToast(e.message, 'error');
     }
+  },
+
+  openModalGerarHonorarios() {
+    const db = window.zgestorDB;
+    const V = window.ZGestorViews;
+    const modal = document.getElementById('modal-root');
+    if (!db || !V || !modal) return;
+
+    const comp = this.state.competencia;
+    const sub = db.obterMesSubsequente(comp);
+    this._gerarHonorariosModalState = {
+      comp,
+      modoEmpresas: 'TODAS',
+      empresaIds: [],
+      buscaEmpresa: '',
+      regime: 'TODOS'
+    };
+
+    const totalEmpresasAtivas = db.data.empresas.filter(e => e.status === 'ATIVA' || e.status === 'EM_ONBOARDING').length;
+    const todosRegimes = (window.ZGESTOR_MODELS && window.ZGESTOR_MODELS.regimesTributarios) || [
+      'Simples Nacional', 'Lucro Presumido', 'Lucro Real', 'MEI', 'Pessoa Física (Doméstica)', 'Imune/Isenta'
+    ];
+
+    modal.innerHTML = `
+      <div class="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl max-w-2xl w-full p-6 shadow-2xl border border-slate-200 max-h-[92vh] overflow-y-auto space-y-4">
+          <div class="flex items-center justify-between pb-3 border-b border-slate-200">
+            <div>
+              <h3 class="text-base font-bold text-slate-900">Gerar Honorários — Competência ${V.escapeHtml(comp)}</h3>
+              <p class="text-xs text-slate-500">Gere para todas as empresas ou selecione apenas empresas específicas (vencimento em ${V.escapeHtml(sub.label)}).</p>
+            </div>
+            <button type="button" onclick="ZGestorApp.closeModal()" class="text-slate-400 hover:text-slate-600 text-xl font-bold cursor-pointer">×</button>
+          </div>
+
+          <div class="space-y-4 text-xs">
+            <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
+              <div class="font-bold text-slate-800">Para quais empresas deseja gerar honorários?</div>
+              <div class="flex flex-wrap gap-2">
+                <label class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-slate-300 cursor-pointer font-semibold">
+                  <input type="radio" name="gerar-hon-modo-emp" value="TODAS" checked onchange="ZGestorApp.setModoEmpresasGerarHonorarios('TODAS')" class="text-indigo-600" />
+                  <span>Todas as empresas ativas (${totalEmpresasAtivas})</span>
+                </label>
+                <label class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-slate-300 cursor-pointer font-semibold">
+                  <input type="radio" name="gerar-hon-modo-emp" value="SELECIONADAS" onchange="ZGestorApp.setModoEmpresasGerarHonorarios('SELECIONADAS')" class="text-indigo-600" />
+                  <span>Somente empresa(s) específica(s)</span>
+                </label>
+              </div>
+
+              <div id="gerar-hon-wrap-regime" class="pt-1">
+                <label class="block text-[11px] font-bold text-slate-600 mb-1">Filtrar por Regime Tributário (opcional)</label>
+                <select onchange="ZGestorApp.setRegimeGerarHonorarios(this.value)" class="w-full sm:w-72 rounded-xl border border-slate-300 bg-white px-3 py-1.5 font-semibold text-slate-800">
+                  <option value="TODOS" selected>Todos os Regimes</option>
+                  ${todosRegimes.map(r => `<option value="${V.escapeHtml(r)}">${V.escapeHtml(r)}</option>`).join('')}
+                </select>
+              </div>
+
+              <div id="gerar-hon-wrap-empresas" class="hidden space-y-2 pt-1">
+                <input
+                  type="text"
+                  placeholder="Buscar empresa por código, nome ou CNPJ..."
+                  oninput="ZGestorApp.setBuscaEmpresaGerarHonorarios(this.value)"
+                  class="w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs focus:outline-none focus:border-indigo-500"
+                />
+                <div id="gerar-hon-empresas-lista" class="max-h-56 overflow-y-auto space-y-1 pr-1"></div>
+              </div>
+            </div>
+
+            <div id="gerar-hon-preview-box"></div>
+          </div>
+
+          <div class="flex items-center justify-end gap-2 pt-3 border-t border-slate-200">
+            <button type="button" onclick="ZGestorApp.closeModal()" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs cursor-pointer">Cancelar</button>
+            <button id="btn-confirmar-gerar-hon" type="button" onclick="ZGestorApp.confirmarGerarHonorariosModal()" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white font-bold text-xs shadow-sm cursor-pointer">Gerar Honorários Selecionados</button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    this._atualizarUIGerarHonorarios();
   },
 
   // ===========================================================================
@@ -5381,7 +5581,7 @@ window.ZGestorApp = {
 
   async importarPDFCadastro(modulo) {
     try {
-      const { abrirImportacao } = await import('./lib/importarDocumento.mjs?v=1.5.12');
+      const { abrirImportacao } = await import('./lib/importarDocumento.mjs?v=1.5.13');
       abrirImportacao(modulo);
     } catch (err) {
       this.showToast('Não foi possível abrir o leitor de PDFs. Recarregue a página e tente novamente.', 'error');

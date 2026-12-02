@@ -1893,7 +1893,7 @@ window.ZGestorViews = {
 
             <!-- PAINEL LATERAL DIREITO "NOTION SIDE PEEK" (Tema Claro) -->
             ${sidePeekTarefa && sidePeekEmpresa ? `
-              <div class="w-full lg:w-[370px] 2xl:w-[450px] shrink-0 bg-white border border-slate-200 rounded-2xl p-4 2xl:p-5 shadow-xl space-y-4 text-slate-800 sticky top-4">
+              <div class="w-full lg:w-[370px] 2xl:w-[450px] shrink-0 bg-white border border-slate-200 rounded-2xl p-4 2xl:p-5 shadow-xl space-y-4 text-slate-800 sticky top-16 sm:top-20 self-start max-h-[calc(100vh-5.5rem)] overflow-y-auto">
                 <!-- Topo do Side Peek -->
                 <div class="flex items-center justify-between pb-3 border-b border-slate-200">
                   <div class="flex items-center gap-2">
@@ -5780,7 +5780,7 @@ window.ZGestorViews = {
           <div class="zg-auth-footer mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-400">
             <span>ZGestor Enterprise PWA</span>
             <span class="zg-auth-version inline-flex items-center gap-1 font-mono font-semibold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
-              <span class="zg-auth-dot w-1.5 h-1.5 rounded-full bg-emerald-500" style="width:6px;height:6px;"></span> ${window.ZGESTOR_VERSION || 'v1.5.12'}
+              <span class="zg-auth-dot w-1.5 h-1.5 rounded-full bg-emerald-500" style="width:6px;height:6px;"></span> ${window.ZGESTOR_VERSION || 'v1.5.13'}
             </span>
           </div>
         </div>

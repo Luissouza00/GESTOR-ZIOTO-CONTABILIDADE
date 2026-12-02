@@ -140,3 +140,20 @@ test('excluirGuiaParcelamento e excluirGuiasParcelamentoEmLote removem guias sem
   assert.equal(db.data.guias_impostos.some(gi => gi.id === 'gi-2'), true);
   assert.equal(db.data.parcelamentos.length, 1);
 });
+
+test('gerarHonorariosCompetencia seletivo gera apenas para as empresas selecionadas', () => {
+  const db = createDbFixture();
+  db.data.empresas[0].valor_honorario_padrao = 450;
+  db.data.empresas[1].valor_honorario_padrao = 900;
+  db.data.honorarios = [];
+
+  const previa = db.gerarHonorariosCompetencia('11/2026', { empresaIds: ['emp-1'], apenasPreview: true });
+  assert.equal(previa, 1);
+  assert.equal(db.data.honorarios.length, 0);
+
+  const gerados = db.gerarHonorariosCompetencia('11/2026', { empresaIds: ['emp-1'] });
+  assert.equal(gerados, 1);
+  assert.equal(db.data.honorarios.length, 1);
+  assert.equal(db.data.honorarios[0].empresa_id, 'emp-1');
+  assert.equal(db.data.honorarios[0].valor_mensal, 450);
+});
