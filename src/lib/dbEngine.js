@@ -5828,14 +5828,28 @@
       this._honSyncCache.set(competencia, novaMutVer);
     }
 
-    gerarHonorariosCompetencia(competencia) {
+    gerarHonorariosCompetencia(competencia, opcoes = {}) {
       if (!this.canAccessModule('honorarios')) {
         throw new Error('Política de Segurança (RLS): Acesso restrito ao setor Financeiro e Administradores.');
       }
 
+      const cfg = opcoes && typeof opcoes === 'object' ? opcoes : {};
+      const apenasPreview = Boolean(cfg.apenasPreview);
+      const empresaIdsOpt = Array.isArray(cfg.empresaIds) && cfg.empresaIds.length > 0
+        ? new Set(cfg.empresaIds)
+        : null;
+      const regimesOpt = Array.isArray(cfg.regimes) && cfg.regimes.length > 0
+        ? new Set(cfg.regimes)
+        : null;
+      const geracaoSeletiva = Boolean(empresaIdsOpt || regimesOpt);
+
       const sub = this.obterMesSubsequente(competencia);
       let criados = 0;
-      const empresasAtivas = this.data.empresas.filter(e => e.status === 'ATIVA' || e.status === 'EM_ONBOARDING');
+      const empresasAtivas = this.data.empresas.filter(e =>
+        (e.status === 'ATIVA' || e.status === 'EM_ONBOARDING') &&
+        (!empresaIdsOpt || empresaIdsOpt.has(e.id)) &&
+        (!regimesOpt || regimesOpt.has(e.regime_tributario))
+      );
 
       empresasAtivas.forEach(emp => {
         const existente = this.data.honorarios.find(
@@ -5844,43 +5858,47 @@
         const saldoAnt = this.obterSaldoAnteriorEmpresa(emp.id, competencia);
 
         if (!existente) {
-          const diaBaseHon = Number(emp.dia_vencimento_honorario || 10);
-          const vencimentoMesSeguinte = this.calcularVencimentoHonorarioUtil(competencia, diaBaseHon);
-          const valorPadrao = Number(emp.valor_honorario_padrao || 0);
-          const totalComAnterior = Number((valorPadrao + saldoAnt.valor).toFixed(2));
+          if (!apenasPreview) {
+            const diaBaseHon = Number(emp.dia_vencimento_honorario || 10);
+            const vencimentoMesSeguinte = this.calcularVencimentoHonorarioUtil(competencia, diaBaseHon);
+            const valorPadrao = Number(emp.valor_honorario_padrao || 0);
+            const totalComAnterior = Number((valorPadrao + saldoAnt.valor).toFixed(2));
 
-          const novoHon = {
-            id: `hon-${Date.now()}-${criados}-${Math.random().toString(36).slice(2, 5)}`,
-            empresa_id: emp.id,
-            competencia,
-            tipo_lancamento: 'MENSAL',
-            descricao_cobranca: 'HONORÁRIO MENSAL',
-            dia_base_vencimento: diaBaseHon,
-            data_vencimento: vencimentoMesSeguinte,
-            valor_mensal: valorPadrao,
-            saldo_anterior: saldoAnt.valor,
-            competencia_saldo_anterior: saldoAnt.competencia,
-            servicos_extras: 0.00,
-            desconto: 0.00,
-            valor_pago: 0.00,
-            saldo_aberto: totalComAnterior,
-            status: 'ABERTO',
-            observacoes: ''
-          };
-          this.data.honorarios.push(novoHon);
+            const novoHon = {
+              id: `hon-${Date.now()}-${criados}-${Math.random().toString(36).slice(2, 5)}`,
+              empresa_id: emp.id,
+              competencia,
+              tipo_lancamento: 'MENSAL',
+              descricao_cobranca: 'HONORÁRIO MENSAL',
+              dia_base_vencimento: diaBaseHon,
+              data_vencimento: vencimentoMesSeguinte,
+              valor_mensal: valorPadrao,
+              saldo_anterior: saldoAnt.valor,
+              competencia_saldo_anterior: saldoAnt.competencia,
+              servicos_extras: 0.00,
+              desconto: 0.00,
+              valor_pago: 0.00,
+              saldo_aberto: totalComAnterior,
+              status: 'ABERTO',
+              observacoes: ''
+            };
+            this.data.honorarios.push(novoHon);
+          }
           criados++;
-        } else {
+        } else if (!apenasPreview) {
           this.recalcularHonorario(existente.id, false);
         }
       });
 
-      const avulsosTransportados = this._sincronizarAvulsosDoMesAnterior(competencia);
-      criados += avulsosTransportados;
+      if (!apenasPreview && !geracaoSeletiva) {
+        const avulsosTransportados = this._sincronizarAvulsosDoMesAnterior(competencia);
+        criados += avulsosTransportados;
+      }
 
-      if (criados > 0) {
+      if (criados > 0 && !apenasPreview) {
         this._honMutVersion = (this._honMutVersion || 0) + 1;
         this.saveLocalData();
-        this.registrarLog('GERACAO_HONORARIOS', 'Honorários', `Gerados ${criados} honorários da competência ${competencia} (vencimento em ${sub.label}) com transporte automático de saldos anteriores em aberto.`);
+        this.registrarLog('GERACAO_HONORARIOS', 'Honorários', `Gerados ${criados} honorários da competência ${competencia} (vencimento em ${sub.label})${geracaoSeletiva ? ' [geração seletiva]' : ' com transporte automático de saldos anteriores em aberto'}.`);
       }
       return criados;
     }
