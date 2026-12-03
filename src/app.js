@@ -53,6 +53,7 @@ window.ZGestorApp = {
     filtroTarefaObrigacao: 'TODOS',
     filtroTarefaBusca: '',
     filtroTarefaTransmissao: 'TODAS',
+    filtroTarefaCarteira: 'TODOS',
     ordenacaoTarefas: 'ALFABETICA',
     filtroGuiaImpostoTipo: 'TODOS',
     filtroGuiaImpostoStatus: 'TODOS',
@@ -1124,7 +1125,7 @@ window.ZGestorApp = {
     const toggleBtnEl = document.getElementById('sidebar-toggle-btn');
     const versionEl = document.getElementById('sidebar-system-version');
     const versionCollapsedEl = document.getElementById('sidebar-collapsed-version');
-    const versaoAtual = window.ZGESTOR_VERSION || 'v1.5.15';
+    const versaoAtual = window.ZGESTOR_VERSION || 'v1.5.16';
 
     if (versionEl) versionEl.textContent = versaoAtual;
     if (versionCollapsedEl) {
@@ -1582,7 +1583,7 @@ window.ZGestorApp = {
             <span>Tela: ${this.obterRotuloEscalaVisualizacao()}</span>
           </button>
           <span class="hidden lg:inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-100 text-slate-600 border border-slate-200 font-mono font-bold text-[10.5px]" title="Versão ativa do ZGestor">
-            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> ${window.ZGESTOR_VERSION || 'v1.5.15'}
+            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> ${window.ZGESTOR_VERSION || 'v1.5.16'}
           </span>
         </div>
 
@@ -1815,6 +1816,7 @@ window.ZGestorApp = {
     const fObrigacao = this.state.filtroTarefaObrigacao || 'TODOS';
     const fStatus = this.state.filtroTarefaStatus || 'TODOS';
     const fTransmissao = this.state.filtroTarefaTransmissao || 'TODAS';
+    const fCarteira = this.state.filtroTarefaCarteira || 'TODOS';
     const fBusca = String(this.state.filtroTarefaBusca || '').toLowerCase().trim();
 
     let lista = db.getTarefasVisiveis(rlsAtivo).filter(t => t.competencia === comp);
@@ -1830,6 +1832,19 @@ window.ZGestorApp = {
     if (fObrigacao !== 'TODOS') lista = lista.filter(t => (t.titulo || '') === fObrigacao);
     if (fTransmissao === 'TRANSMISSOES') lista = lista.filter(t => db.ehTarefaTransmissaoObrigacao(t));
     else if (fTransmissao === 'OUTRAS') lista = lista.filter(t => !db.ehTarefaTransmissaoObrigacao(t));
+    if (fCarteira !== 'TODOS') {
+      const userAtual = db.getCurrentUser();
+      lista = lista.filter(t => {
+        const resp = db.obterResponsavelCarteiraEmpresa(t.empresa_id, t.departamento);
+        if (fCarteira === 'MINHA_CARTEIRA') {
+          return Boolean(userAtual && ((resp && resp.id === userAtual.id) || t.responsavel_id === userAtual.id));
+        }
+        if (fCarteira === 'SEM_CARTEIRA') {
+          return !resp;
+        }
+        return Boolean(resp && resp.id === fCarteira);
+      });
+    }
     if (fStatus !== 'TODOS') {
       if (fStatus === 'PENDENTES_GERAL') lista = lista.filter(t => !t.data_entrega);
       else if (fStatus === 'ATRASADAS') lista = lista.filter(t => !t.data_entrega && t.prazo_entrega < hoje);
@@ -2163,6 +2178,18 @@ window.ZGestorApp = {
               >${escapeHtml(motivoInicial)}</textarea>
             </div>
 
+            <div>
+              <label for="f-lote-data-evento" class="block font-bold text-slate-800 mb-1">
+                Data da Alteração / Realização (editável)
+              </label>
+              <input
+                id="f-lote-data-evento"
+                type="date"
+                value="${new Date().toISOString().slice(0, 10)}"
+                class="w-full sm:w-56 rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-900 focus:outline-none focus:border-indigo-600"
+              />
+            </div>
+
             <div class="flex items-center justify-end gap-2 pt-3 border-t border-slate-200">
               <button type="button" onclick="ZGestorApp.closeModal()" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold cursor-pointer">Cancelar</button>
               <button type="submit" class="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold shadow cursor-pointer">
@@ -2196,6 +2223,7 @@ window.ZGestorApp = {
       }
       const acao = document.querySelector('input[name="f-lote-acao"]:checked')?.value || 'PENDENTE';
       const motivo = document.getElementById('f-lote-motivo')?.value.trim() || '';
+      const dataEvento = document.getElementById('f-lote-data-evento')?.value || null;
       if (acao === 'PENDENTE' && !motivo) {
         this.showToast('Informe o motivo da pendência para registrar.', 'error');
         const txt = document.getElementById('f-lote-motivo');
@@ -2203,7 +2231,7 @@ window.ZGestorApp = {
         return;
       }
 
-      const res = window.zgestorDB.atualizarTarefasEmLote(ids, acao, motivo);
+      const res = window.zgestorDB.atualizarTarefasEmLote(ids, acao, motivo, dataEvento);
       this.state.tarefasSelecionadas = (this.state.tarefasSelecionadas || []).filter(id => !ids.includes(id));
       this._loteTarefasModalIds = [];
       this.closeModal();
@@ -3475,7 +3503,7 @@ window.ZGestorApp = {
       const obsEl = document.getElementById('notion-sp-obs');
       const obs = obsEl ? obsEl.value.trim() : '';
       const dataEntEl = document.getElementById('notion-sp-data-entrega');
-      const dataEnt = (novoStatus === 'ENTREGUE' && dataEntEl) ? dataEntEl.value : null;
+      const dataEnt = dataEntEl && dataEntEl.value ? dataEntEl.value : null;
 
       window.zgestorDB.atualizarStatusObservacaoTarefa(tarefaId, novoStatus, obs, dataEnt);
       const mapNome = { NAO_INICIADA: 'Não Iniciada', PENDENTE: 'Pendente', AGUARDANDO_DOCS: 'Aguardando Docs', EM_ANDAMENTO: 'Em Andamento', ENTREGUE: 'Entregue' };
@@ -4465,6 +4493,35 @@ window.ZGestorApp = {
               </div>
             </label>
 
+            <!-- CARTEIRA OPCIONAL POR SETOR / COLABORADOR -->
+            <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
+              <div>
+                <span class="font-bold text-slate-800 block">👥 Carteira por Setor (Opcional)</span>
+                <span class="text-[11px] text-slate-500">Defina quem cuida desta empresa em cada setor (ex.: Cibele ou Luis Filipe). Todos continuam podendo visualizar e alterar se precisarem.</span>
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                ${[
+                  { id: 'FISCAL', label: 'Fiscal' },
+                  { id: 'CONTABIL', label: 'Contábil' },
+                  { id: 'PESSOAL', label: 'Pessoal (DP)' },
+                  { id: 'FINANCEIRO', label: 'Financeiro' },
+                  { id: 'SOCIETARIO', label: 'Societário' }
+                ].map(dep => {
+                  const colabs = (db.data.profiles || []).filter(p => p.ativo && p.cargo !== 'CLIENTE');
+                  const atualId = d.carteira_setores && d.carteira_setores[dep.id] ? d.carteira_setores[dep.id] : '';
+                  return `
+                    <div>
+                      <label class="block text-[11px] font-bold text-slate-700 mb-1">${dep.label}</label>
+                      <select id="f-emp-carteira-${dep.id}" class="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800">
+                        <option value="">Sem carteira definida</option>
+                        ${colabs.map(p => `<option value="${p.id}" ${atualId === p.id ? 'selected' : ''}>${escapeHtml(p.nome)}</option>`).join('')}
+                      </select>
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+            </div>
+
             <div>
               <label class="block font-bold text-slate-700 mb-1">Particularidades / Observações Fiscais e Contábeis</label>
               <textarea id="f-emp-obs" rows="2" class="w-full rounded-xl border border-slate-300 px-3 py-2">${d.observacoes || ''}</textarea>
@@ -4699,6 +4756,13 @@ window.ZGestorApp = {
       possui_pro_labore: document.getElementById('f-emp-prolabore').checked,
       possui_funcionarios: document.getElementById('f-emp-func').checked,
       apuracao_sittax: Boolean(document.getElementById('f-emp-sittax')?.checked),
+      carteira_setores: {
+        FISCAL: document.getElementById('f-emp-carteira-FISCAL')?.value || '',
+        CONTABIL: document.getElementById('f-emp-carteira-CONTABIL')?.value || '',
+        PESSOAL: document.getElementById('f-emp-carteira-PESSOAL')?.value || '',
+        FINANCEIRO: document.getElementById('f-emp-carteira-FINANCEIRO')?.value || '',
+        SOCIETARIO: document.getElementById('f-emp-carteira-SOCIETARIO')?.value || ''
+      },
       observacoes: document.getElementById('f-emp-obs').value.trim()
     };
     if (dados.email) {
@@ -4727,6 +4791,161 @@ window.ZGestorApp = {
       novo ? 'success' : 'info'
     );
     this.renderContentOnly();
+  },
+
+  alterarCarteiraEmpresaSetor(empresaId, departamento, responsavelId) {
+    const res = window.zgestorDB.definirCarteiraSetorEmLote([empresaId], departamento, responsavelId || '');
+    if (res.atualizadas > 0) {
+      const prof = responsavelId ? window.zgestorDB.data.profiles.find(p => p.id === responsavelId) : null;
+      this.showToast(
+        prof ? `Carteira ${departamento} definida para ${prof.nome}.` : `Carteira ${departamento} deixada sem responsável fixo.`,
+        'success'
+      );
+      this.renderContentOnly();
+    }
+  },
+
+  _atualizarListaGerenciarCarteiras() {
+    const st = this._carteirasModalState;
+    const db = window.zgestorDB;
+    const V = window.ZGestorViews;
+    if (!st || !db || !V) return;
+
+    const listaEl = document.getElementById('carteiras-empresas-lista');
+    if (!listaEl) return;
+    const empresasAtivas = (db.data.empresas || [])
+      .filter(e => e.status === 'ATIVA' || e.status === 'EM_ONBOARDING')
+      .sort((a, b) => String(V.codLimpo(a.codigo_interno) || '').localeCompare(String(V.codLimpo(b.codigo_interno) || ''), 'pt-BR', { numeric: true }) || (a.nome_fantasia || '').localeCompare(b.nome_fantasia || ''));
+    const q = (st.busca || '').toLowerCase().trim();
+    const filtradas = q
+      ? empresasAtivas.filter(e => `${e.codigo_interno || ''} ${e.nome_fantasia || ''} ${e.razao_social || ''} ${e.cnpj || ''}`.toLowerCase().includes(q))
+      : empresasAtivas;
+    const selSet = new Set(st.empresaIds || []);
+
+    listaEl.innerHTML = filtradas.length === 0
+      ? '<div class="text-center py-4 text-slate-400">Nenhuma empresa encontrada.</div>'
+      : filtradas.map(e => {
+          const checked = selSet.has(e.id);
+          const cod = V.codLimpo(e.codigo_interno);
+          const respAtual = db.obterResponsavelCarteiraEmpresa(e.id, st.departamento);
+          return `
+            <label class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border cursor-pointer transition ${checked ? 'bg-indigo-50 border-indigo-300 text-indigo-950' : 'bg-white border-slate-200 hover:bg-slate-50 text-slate-700'}">
+              <span class="flex items-center gap-2 min-w-0">
+                <input type="checkbox" ${checked ? 'checked' : ''} onchange="ZGestorApp.toggleEmpresaCarteiraModal('${e.id}', this.checked)" class="rounded border-slate-300 text-indigo-600" />
+                <span class="truncate font-semibold">${cod ? `<span class="font-mono text-[10px] px-1 py-0.5 rounded bg-slate-100 text-slate-700 mr-1">${V.escapeHtml(cod)}</span>` : ''}${V.escapeHtml(e.nome_fantasia || e.razao_social)}</span>
+              </span>
+              <span class="text-[10px] font-bold px-2 py-0.5 rounded shrink-0 ${respAtual ? 'bg-indigo-100 text-indigo-800' : 'bg-slate-100 text-slate-500'}">
+                ${respAtual ? V.escapeHtml(respAtual.nome) : 'Sem carteira'}
+              </span>
+            </label>
+          `;
+        }).join('');
+
+    const countEl = document.getElementById('carteiras-sel-count');
+    if (countEl) countEl.textContent = `${selSet.size} empresa(s) selecionada(s)`;
+  },
+
+  toggleEmpresaCarteiraModal(empresaId, marcada) {
+    const st = this._carteirasModalState;
+    if (!st) return;
+    const set = new Set(st.empresaIds || []);
+    if (marcada) set.add(empresaId);
+    else set.delete(empresaId);
+    st.empresaIds = [...set];
+    this._atualizarListaGerenciarCarteiras();
+  },
+
+  aplicarCarteiraEmLoteModal() {
+    const st = this._carteirasModalState;
+    if (!st) return;
+    if (!st.empresaIds || st.empresaIds.length === 0) {
+      this.showToast('Selecione ao menos uma empresa para atribuir a carteira.', 'warning');
+      return;
+    }
+    const respId = document.getElementById('f-carteira-modal-resp')?.value || '';
+    const res = window.zgestorDB.definirCarteiraSetorEmLote(st.empresaIds, st.departamento, respId);
+    this.closeModal();
+    this._carteirasModalState = null;
+    this.showToast(`Carteira de ${st.departamento} atualizada em ${res.atualizadas} empresa(s)!`, 'success');
+    this.renderAll();
+  },
+
+  openModalGerenciarCarteiras(deptInicial = null) {
+    const db = window.zgestorDB;
+    const V = window.ZGestorViews;
+    const modal = document.getElementById('modal-root');
+    if (!db || !V || !modal) return;
+
+    const deptPadrao = (deptInicial && deptInicial !== 'TODOS')
+      ? deptInicial
+      : (this.state.filtroTarefaDept && this.state.filtroTarefaDept !== 'TODOS' ? this.state.filtroTarefaDept : 'CONTABIL');
+    this._carteirasModalState = {
+      departamento: deptPadrao,
+      busca: '',
+      empresaIds: []
+    };
+
+    const colabs = (db.data.profiles || []).filter(p => p.ativo && p.cargo !== 'CLIENTE');
+    const depts = [
+      { id: 'FISCAL', label: 'Fiscal' },
+      { id: 'CONTABIL', label: 'Contábil' },
+      { id: 'PESSOAL', label: 'Pessoal (DP)' },
+      { id: 'FINANCEIRO', label: 'Financeiro' },
+      { id: 'SOCIETARIO', label: 'Societário' }
+    ];
+
+    modal.innerHTML = `
+      <div class="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl max-w-2xl w-full p-6 shadow-2xl border border-slate-200 max-h-[92vh] overflow-y-auto space-y-4">
+          <div class="flex items-center justify-between pb-3 border-b border-slate-200">
+            <div>
+              <h3 class="text-base font-bold text-slate-900">👥 Separar Empresas por Carteira (Opcional)</h3>
+              <p class="text-xs text-slate-500">Organize quais empresas pertencem a cada colaborador no setor escolhido. Todos continuam podendo visualizar e alterar qualquer empresa.</p>
+            </div>
+            <button type="button" onclick="ZGestorApp.closeModal()" class="text-slate-400 hover:text-slate-600 text-xl font-bold cursor-pointer">×</button>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+            <div>
+              <label class="block font-bold text-slate-700 mb-1">1. Setor</label>
+              <select
+                onchange="ZGestorApp._carteirasModalState.departamento = this.value; ZGestorApp._atualizarListaGerenciarCarteiras();"
+                class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-semibold text-slate-800">
+                ${depts.map(d => `<option value="${d.id}" ${deptPadrao === d.id ? 'selected' : ''}>${d.label}</option>`).join('')}
+              </select>
+            </div>
+            <div>
+              <label class="block font-bold text-slate-700 mb-1">2. Atribuir Carteira para</label>
+              <select id="f-carteira-modal-resp" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-semibold text-slate-800">
+                <option value="">Sem carteira definida (Todos)</option>
+                ${colabs.map(p => `<option value="${p.id}">${V.escapeHtml(p.nome)}</option>`).join('')}
+              </select>
+            </div>
+          </div>
+
+          <div class="space-y-2 text-xs">
+            <div class="flex items-center justify-between gap-2">
+              <span id="carteiras-sel-count" class="font-bold text-indigo-700">0 empresa(s) selecionada(s)</span>
+              <button type="button" onclick="ZGestorApp._carteirasModalState.empresaIds = []; ZGestorApp._atualizarListaGerenciarCarteiras();" class="text-[11px] font-semibold text-slate-500 hover:underline cursor-pointer">Limpar seleção</button>
+            </div>
+            <input
+              type="text"
+              placeholder="Buscar empresa por código, nome ou CNPJ..."
+              oninput="ZGestorApp._carteirasModalState.busca = this.value; ZGestorApp._atualizarListaGerenciarCarteiras();"
+              class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs focus:outline-none focus:border-indigo-500"
+            />
+            <div id="carteiras-empresas-lista" class="max-h-64 overflow-y-auto space-y-1 pr-1 border border-slate-200 rounded-xl p-2 bg-slate-50"></div>
+          </div>
+
+          <div class="flex items-center justify-end gap-2 pt-3 border-t border-slate-200">
+            <button type="button" onclick="ZGestorApp.closeModal()" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs cursor-pointer">Cancelar</button>
+            <button type="button" onclick="ZGestorApp.aplicarCarteiraEmLoteModal()" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs shadow-sm cursor-pointer">Salvar Carteira nas Selecionadas</button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    this._atualizarListaGerenciarCarteiras();
   },
 
   verOnboardingEmpresa(empresaId) {
@@ -5608,7 +5827,7 @@ window.ZGestorApp = {
 
   async importarPDFCadastro(modulo) {
     try {
-      const { abrirImportacao } = await import('./lib/importarDocumento.mjs?v=1.5.15');
+      const { abrirImportacao } = await import('./lib/importarDocumento.mjs?v=1.5.16');
       abrirImportacao(modulo);
     } catch (err) {
       this.showToast('Não foi possível abrir o leitor de PDFs. Recarregue a página e tente novamente.', 'error');

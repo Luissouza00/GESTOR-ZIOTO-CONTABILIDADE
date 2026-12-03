@@ -157,3 +157,38 @@ test('gerarHonorariosCompetencia seletivo gera apenas para as empresas seleciona
   assert.equal(db.data.honorarios[0].empresa_id, 'emp-1');
   assert.equal(db.data.honorarios[0].valor_mensal, 450);
 });
+
+test('carteira opcional por setor atribui responsavel na geracao e permite alterar/visualizar', () => {
+  const db = createDbFixture();
+  db.data.profiles.push({
+    id: 'colab-cibele', nome: 'Cibele', email: 'cibele@example.test',
+    senha: 'Teste-47!', cargo: 'COLABORADOR', departamento: 'CONTABIL', ativo: true
+  });
+
+  const res = db.definirCarteiraSetorEmLote(['emp-1'], 'CONTABIL', 'colab-cibele');
+  assert.equal(res.atualizadas, 1);
+  assert.equal(db.obterResponsavelCarteiraEmpresa('emp-1', 'CONTABIL').nome, 'Cibele');
+  assert.equal(db.obterResponsavelCarteiraEmpresa('emp-2', 'CONTABIL'), null);
+
+  db.gerarTarefasCompetencia('11/2026', null, { departamentos: ['CONTABIL'] });
+  const tEmp1 = db.data.tarefas.find(t => t.empresa_id === 'emp-1' && t.departamento === 'CONTABIL');
+  assert.equal(tEmp1.responsavel_nome, 'Cibele');
+  assert.equal(tEmp1.responsavel_id, 'colab-cibele');
+});
+
+test('alteracao de status registra quem alterou e a data, permitindo data personalizada', () => {
+  const db = createDbFixture();
+  db.gerarTarefasCompetencia('11/2026', null, { empresaIds: ['emp-1'], departamentos: ['CONTABIL'] });
+  const tarefa = db.data.tarefas[0];
+
+  db.marcarEtapaTarefa(tarefa.id, 'ENTREGUE_NORMAL', 'Fechado ok', { dataEvento: '2026-12-01' });
+  assert.equal(tarefa.status_alterado_por, 'Teste');
+  assert.equal(tarefa.status_alterado_em, '2026-12-01');
+  assert.equal(tarefa.data_entrega, '2026-12-01');
+  assert.equal(tarefa.historico_status.length, 1);
+
+  db.atualizarStatusObservacaoTarefa(tarefa.id, 'PENDENTE', 'Falta extrato', '2026-12-02');
+  assert.equal(tarefa.status_alterado_por, 'Teste');
+  assert.equal(tarefa.status_alterado_em, '2026-12-02');
+  assert.equal(tarefa.historico_status.length, 2);
+});
