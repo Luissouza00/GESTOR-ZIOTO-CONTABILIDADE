@@ -466,6 +466,89 @@
       color: #4338ca;
       border: 1px solid #c7d2fe;
     }
+
+    /* =========================================================================
+       MODO ESCURO (Alternável pelo usuário — apenas em tela, preserva impressão)
+       ========================================================================= */
+    @media screen {
+      html.zg-dark,
+      body.zg-dark {
+        background-color: #0b1120 !important;
+        color: #e2e8f0 !important;
+        color-scheme: dark;
+      }
+
+      body.zg-dark #app-hub-screen {
+        background-color: #0b1120 !important;
+      }
+
+      body.zg-dark #top-header,
+      body.zg-dark .bg-white {
+        background-color: #111827 !important;
+        color: #e2e8f0 !important;
+      }
+
+      body.zg-dark .bg-slate-50,
+      body.zg-dark .bg-slate-50\/90,
+      body.zg-dark .bg-slate-50\/80,
+      body.zg-dark .bg-slate-50\/50,
+      body.zg-dark .bg-slate-50\/40,
+      body.zg-dark .bg-slate-100 {
+        background-color: #1e293b !important;
+        color: #e2e8f0 !important;
+      }
+
+      body.zg-dark .hover\:bg-slate-50:hover,
+      body.zg-dark .hover\:bg-slate-100:hover,
+      body.zg-dark .hover\:bg-white:hover {
+        background-color: #273449 !important;
+      }
+
+      body.zg-dark .border-slate-200,
+      body.zg-dark .border-slate-300,
+      body.zg-dark .border-slate-100,
+      body.zg-dark .divide-slate-100 > :not([hidden]) ~ :not([hidden]),
+      body.zg-dark .divide-slate-200 > :not([hidden]) ~ :not([hidden]) {
+        border-color: #334155 !important;
+      }
+
+      body.zg-dark .text-slate-900,
+      body.zg-dark .text-slate-800 {
+        color: #f1f5f9 !important;
+      }
+
+      body.zg-dark .text-slate-700,
+      body.zg-dark .text-slate-600 {
+        color: #cbd5e1 !important;
+      }
+
+      body.zg-dark .text-slate-500,
+      body.zg-dark .text-slate-400 {
+        color: #94a3b8 !important;
+      }
+
+      body.zg-dark input:not([type="checkbox"]):not([type="radio"]),
+      body.zg-dark select,
+      body.zg-dark textarea {
+        background-color: #0f172a !important;
+        color: #f1f5f9 !important;
+        border-color: #334155 !important;
+      }
+
+      body.zg-dark input::placeholder,
+      body.zg-dark textarea::placeholder {
+        color: #64748b !important;
+      }
+
+      body.zg-dark .zg-sticky-right {
+        background-color: #111827 !important;
+      }
+
+      body.zg-dark .bg-violet-50\/35,
+      body.zg-dark .bg-violet-50\/30 {
+        background-color: rgba(109, 40, 217, 0.16) !important;
+      }
+    }
   </style>
 </head>
 
@@ -551,10 +634,10 @@
           class="flex items-center justify-between sidebar-footer-text text-[10px] text-slate-400 pt-1 border-t border-slate-800/60">
           <span>Versão do Sistema:</span>
           <span id="sidebar-system-version"
-            class="font-mono font-bold text-indigo-400 bg-indigo-950/80 px-2 py-0.5 rounded border border-indigo-800/80">v1.5.16</span>
+            class="font-mono font-bold text-indigo-400 bg-indigo-950/80 px-2 py-0.5 rounded border border-indigo-800/80">v1.5.17</span>
         </div>
         <div id="sidebar-collapsed-version" class="hidden text-center font-mono font-bold text-[10px] text-indigo-400">
-          v1.5.16</div>
+          v1.5.17</div>
         <button
           onclick="window.zgestorDB.resetToSeedData(); window.ZGestorApp.renderAll(); window.ZGestorApp.showToast('Base de demonstração restaurada!', 'info');"
           class="w-full py-1.5 px-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] font-medium transition flex items-center justify-center gap-1.5 cursor-pointer">
@@ -599,13 +682,13 @@
   <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
 
   <!-- Versão Oficial Unificada e Scripts da Aplicação (Cache-Busting Automático) -->
-  <script>window.ZGESTOR_VERSION = 'v1.5.16';</script>
-  <script src="./src/data/seedData.js?v=1.5.16"></script>
-  <script src="./src/data/carteiraOficial.js?v=1.5.16"></script>
-  <script src="./src/lib/dbEngine.js?v=1.5.16"></script>
-  <script src="./src/ui/views.js?v=1.5.16"></script>
-  <script src="./src/ui/reports.js?v=1.5.16"></script>
-  <script src="./src/app.js?v=1.5.16"></script>
+  <script>window.ZGESTOR_VERSION = 'v1.5.17';</script>
+  <script src="./src/data/seedData.js?v=1.5.17"></script>
+  <script src="./src/data/carteiraOficial.js?v=1.5.17"></script>
+  <script src="./src/lib/dbEngine.js?v=1.5.17"></script>
+  <script src="./src/ui/views.js?v=1.5.17"></script>
+  <script src="./src/ui/reports.js?v=1.5.17"></script>
+  <script src="./src/app.js?v=1.5.17"></script>
 
   <!-- Registro do Service Worker PWA (Desativado em localhost para refletir testes na hora) -->
   <script>
@@ -618,7 +701,7 @@
           }).catch(function () { });
           return;
         }
-        navigator.serviceWorker.register('./sw.js?v=1.5.16').then(function (reg) {
+        navigator.serviceWorker.register('./sw.js?v=1.5.17').then(function (reg) {
           if (reg && typeof reg.update === 'function') reg.update();
         }).catch(function () { });
       });

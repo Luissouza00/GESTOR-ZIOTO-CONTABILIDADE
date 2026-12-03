@@ -6214,8 +6214,18 @@
 
       const unica = modoParcelas === 'UNICA_DEZ';
       for (const emp of empresasAlvo) {
+        let valorBaseEmp = Number(emp.valor_honorario_padrao || 0);
+        if (valorBaseEmp <= 0) {
+          const honRef = this.data.honorarios.find(h =>
+            h.empresa_id === emp.id &&
+            (h.competencia === compParcela1 || h.competencia === compParcela2) &&
+            !h.cliente_avulso && (!h.tipo_lancamento || h.tipo_lancamento === 'MENSAL') &&
+            Number(h.valor_mensal || 0) > 0
+          );
+          if (honRef) valorBaseEmp = Number(honRef.valor_mensal || 0);
+        }
         const total = Math.round(100 * (valorCustom !== null && empresasAlvo.length === 1
-          ? valorCustom : Number(emp.valor_honorario_padrao || 0)));
+          ? valorCustom : valorBaseEmp));
         if (!Number.isSafeInteger(total) || total <= 0) { ignoradas++; continue; }
         const anteriores = this.data.honorarios.filter(h => h.empresa_id === emp.id)
           .map(h => h.parcela_decimo || (h.tipo_lancamento === 'DECIMO_TERCEIRO' ? h : null))
@@ -6236,7 +6246,7 @@
               id: 'hon-mensal-' + emp.id + '-' + competencia.replace('/', '-'),
               empresa_id: emp.id, competencia, tipo_lancamento: 'MENSAL', descricao_cobranca: 'HONORÁRIO MENSAL',
               dia_base_vencimento: dia, data_vencimento: this.calcularVencimentoHonorarioUtil(competencia, dia),
-              valor_mensal: Number(emp.valor_honorario_padrao || 0), saldo_anterior: 0, servicos_extras: 0,
+              valor_mensal: valorBaseEmp, saldo_anterior: 0, servicos_extras: 0,
               desconto: 0, valor_pago: 0, saldo_aberto: 0, status: 'ABERTO'
             };
             this.data.honorarios.push(mensal);
