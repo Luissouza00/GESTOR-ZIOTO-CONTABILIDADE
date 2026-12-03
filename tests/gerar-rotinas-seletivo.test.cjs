@@ -192,3 +192,31 @@ test('alteracao de status registra quem alterou e a data, permitindo data person
   assert.equal(tarefa.status_alterado_em, '2026-12-02');
   assert.equal(tarefa.historico_status.length, 2);
 });
+
+test('gerarHonorariosDecimoTerceiro usa valor do mensal da competencia quando cadastro estiver zerado', () => {
+  const db = createDbFixture();
+  db.data.empresas[0].valor_honorario_padrao = 0;
+  db.data.honorarios = [{
+    id: 'hon-mensal-emp-1-11-2026',
+    empresa_id: 'emp-1',
+    competencia: '11/2026',
+    tipo_lancamento: 'MENSAL',
+    descricao_cobranca: 'HONORÁRIO MENSAL',
+    data_vencimento: '2026-12-10',
+    valor_mensal: 600,
+    saldo_anterior: 0,
+    servicos_extras: 0,
+    desconto: 0,
+    valor_pago: 0,
+    saldo_aberto: 600,
+    status: 'ABERTO'
+  }];
+
+  const res = db.gerarHonorariosDecimoTerceiro({
+    ano: 2026,
+    empresaIds: ['emp-1'],
+    modoParcelas: 'UNICA_DEZ'
+  });
+  assert.equal(res.criadas1, 1);
+  assert.equal(db.data.honorarios[0].parcela_decimo.valor, 600);
+});

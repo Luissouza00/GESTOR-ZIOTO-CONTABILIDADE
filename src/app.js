@@ -156,6 +156,7 @@ window.ZGestorApp = {
       }
     });
     this.initVisualizacaoTelasMenores();
+    this.initTemaVisual();
     this.renderAll();
     const executarAutoSyncNuvem = () => {
       if (!db.supabaseConnected || db.supabaseConfig?.autoSync === false) return;
@@ -1125,7 +1126,7 @@ window.ZGestorApp = {
     const toggleBtnEl = document.getElementById('sidebar-toggle-btn');
     const versionEl = document.getElementById('sidebar-system-version');
     const versionCollapsedEl = document.getElementById('sidebar-collapsed-version');
-    const versaoAtual = window.ZGESTOR_VERSION || 'v1.5.16';
+    const versaoAtual = window.ZGESTOR_VERSION || 'v1.5.17';
 
     if (versionEl) versionEl.textContent = versaoAtual;
     if (versionCollapsedEl) {
@@ -1582,8 +1583,15 @@ window.ZGestorApp = {
             <i data-lucide="monitor" class="w-3.5 h-3.5 text-indigo-600"></i>
             <span>Tela: ${this.obterRotuloEscalaVisualizacao()}</span>
           </button>
+          <button
+            type="button"
+            onclick="ZGestorApp.alternarTemaVisual()"
+            class="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-200 transition cursor-pointer"
+            title="Alternar entre Modo Claro e Modo Escuro">
+            <span>${this.state.temaEscuro ? '☀️ Modo Claro' : '🌙 Modo Escuro'}</span>
+          </button>
           <span class="hidden lg:inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-100 text-slate-600 border border-slate-200 font-mono font-bold text-[10.5px]" title="Versão ativa do ZGestor">
-            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> ${window.ZGESTOR_VERSION || 'v1.5.16'}
+            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> ${window.ZGESTOR_VERSION || 'v1.5.17'}
           </span>
         </div>
 
@@ -5827,7 +5835,7 @@ window.ZGestorApp = {
 
   async importarPDFCadastro(modulo) {
     try {
-      const { abrirImportacao } = await import('./lib/importarDocumento.mjs?v=1.5.16');
+      const { abrirImportacao } = await import('./lib/importarDocumento.mjs?v=1.5.17');
       abrirImportacao(modulo);
     } catch (err) {
       this.showToast('Não foi possível abrir o leitor de PDFs. Recarregue a página e tente novamente.', 'error');
@@ -8520,6 +8528,7 @@ window.ZGestorApp = {
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <label class="font-bold text-slate-800">Selecione as Empresas que terão 13º Honorário:</label>
                 <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
+                  <button type="button" onclick="ZGestorApp.selecionarLoteEmpresasModal13('TODAS')" class="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold cursor-pointer">Todas</button>
                   <button type="button" onclick="ZGestorApp.selecionarLoteEmpresasModal13('COM_HON')" class="px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 font-bold cursor-pointer">Todas c/ Valor</button>
                   <button type="button" onclick="ZGestorApp.selecionarLoteEmpresasModal13('EXCETO_MEI')" class="px-2.5 py-1 rounded-lg bg-purple-50 hover:bg-purple-100 text-purple-800 border border-purple-200 font-bold cursor-pointer">Exceto MEI</button>
                   <button type="button" onclick="ZGestorApp.selecionarLoteEmpresasModal13('NENHUMA')" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 font-semibold cursor-pointer">Limpar</button>
@@ -8535,7 +8544,16 @@ window.ZGestorApp = {
 
               <div id="lista-empresas-modal-13" class="max-h-60 overflow-y-auto rounded-xl border border-slate-200 divide-y divide-slate-100 bg-slate-50/40">
                 ${empresasComHon.map(emp => {
-                  const valM = Number(emp.valor_honorario_padrao || 0);
+                  let valM = Number(emp.valor_honorario_padrao || 0);
+                  if (valM <= 0) {
+                    const honRef = (db.data.honorarios || []).find(h =>
+                      h.empresa_id === emp.id &&
+                      (h.competencia === `11/${anoBase}` || h.competencia === `12/${anoBase}`) &&
+                      !h.cliente_avulso && (!h.tipo_lancamento || h.tipo_lancamento === 'MENSAL') &&
+                      Number(h.valor_mensal || 0) > 0
+                    );
+                    if (honRef) valM = Number(honRef.valor_mensal || 0);
+                  }
                   const metade = (valM / 2).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
                   const cod = String(emp.codigo_interno || '').replace(/^#+/, '').trim();
                   const textoFiltro = `${cod} ${emp.razao_social || ''} ${emp.nome_fantasia || ''} ${emp.cnpj || ''} ${emp.regime_tributario || ''}`.toLowerCase();
@@ -8583,12 +8601,15 @@ window.ZGestorApp = {
 
   selecionarLoteEmpresasModal13(modo) {
     const rows = document.querySelectorAll('.item-emp-13');
+    const temVisiveisFiltradas = Array.from(rows).some(r => r.classList.contains('hidden'));
     rows.forEach(r => {
+      if (temVisiveisFiltradas && r.classList.contains('hidden') && modo !== 'NENHUMA') return;
       const chk = r.querySelector('input[type="checkbox"]');
       if (!chk) return;
       const val = Number(r.getAttribute('data-val') || 0);
       const reg = r.getAttribute('data-regime') || '';
       if (modo === 'NENHUMA') chk.checked = false;
+      else if (modo === 'TODAS') chk.checked = true;
       else if (modo === 'COM_HON') chk.checked = val > 0;
       else if (modo === 'EXCETO_MEI') chk.checked = val > 0 && reg !== 'MEI';
     });
@@ -8613,6 +8634,14 @@ window.ZGestorApp = {
         modoParcelas,
         valorTotalCustom: valCustom
       });
+
+      if (res.criadas1 === 0 && res.criadas2 === 0) {
+        this.showToast(
+          `Nenhuma parcela gerada (${res.ignoradas} ignorada(s)): verifique se já foi lançado 13º em ${ano} ou se o valor mensal está R$ 0,00.`,
+          'warning'
+        );
+        return;
+      }
 
       this.closeModal();
       if (modoParcelas === 'SOMENTE_2_JAN') {
@@ -12488,6 +12517,33 @@ Elabore um Plano de Ação Executivo com 3 prioridades operacionais imediatas e 
       '82': '82% (ultra compacta p/ telas menores)'
     };
     this.showToast(`Visualização da tela: ${desc[prox] || prox}`, 'info');
+  },
+
+  initTemaVisual() {
+    let escuro = false;
+    try {
+      escuro = localStorage.getItem('zgestor_tema_v1') === 'dark';
+    } catch (_) {}
+    this.state.temaEscuro = escuro;
+    this.aplicarTemaVisual();
+  },
+
+  aplicarTemaVisual() {
+    const ativo = Boolean(this.state.temaEscuro);
+    if (typeof document !== 'undefined') {
+      if (document.documentElement) document.documentElement.classList.toggle('zg-dark', ativo);
+      if (document.body) document.body.classList.toggle('zg-dark', ativo);
+    }
+  },
+
+  alternarTemaVisual() {
+    this.state.temaEscuro = !Boolean(this.state.temaEscuro);
+    try {
+      localStorage.setItem('zgestor_tema_v1', this.state.temaEscuro ? 'dark' : 'light');
+    } catch (_) {}
+    this.aplicarTemaVisual();
+    this.renderHeader();
+    this.showToast(this.state.temaEscuro ? 'Modo Escuro ativado.' : 'Modo Claro ativado.', 'info');
   },
 
   aplicarEscalaVisualizacao() {
