@@ -2724,7 +2724,10 @@
             modelo_onboarding: dadosEmpresa.modelo_onboarding || this.data.empresas[idx].modelo_onboarding || 'ABERTURA_EMPRESA',
             possui_pro_labore: ehPF ? Boolean(dadosEmpresa.possui_pro_labore) : (dadosEmpresa.possui_pro_labore !== false),
             possui_funcionarios: dadosEmpresa.possui_funcionarios !== undefined ? Boolean(dadosEmpresa.possui_funcionarios) : (ehPF ? true : Boolean(this.data.empresas[idx].possui_funcionarios)),
-            apuracao_sittax: dadosEmpresa.apuracao_sittax !== undefined ? Boolean(dadosEmpresa.apuracao_sittax) : Boolean(this.data.empresas[idx].apuracao_sittax)
+            apuracao_sittax: dadosEmpresa.apuracao_sittax !== undefined ? Boolean(dadosEmpresa.apuracao_sittax) : Boolean(this.data.empresas[idx].apuracao_sittax),
+            carteira_setores: dadosEmpresa.carteira_setores && typeof dadosEmpresa.carteira_setores === 'object'
+              ? { ...(this.data.empresas[idx].carteira_setores || {}), ...dadosEmpresa.carteira_setores }
+              : (this.data.empresas[idx].carteira_setores || {})
           };
           if (dadosEmpresa.status === 'ATIVA' && oldStatus !== 'ATIVA') {
             const compGera = this.data.empresas[idx].competencia_inicial || this.data.competencia_ativa || '10/2026';
@@ -2765,6 +2768,9 @@
         valor_honorario_padrao: Number(dadosEmpresa.valor_honorario_padrao || 0),
         dia_vencimento_honorario: Number(dadosEmpresa.dia_vencimento_honorario || 10),
         apuracao_sittax: Boolean(dadosEmpresa.apuracao_sittax),
+        carteira_setores: dadosEmpresa.carteira_setores && typeof dadosEmpresa.carteira_setores === 'object'
+          ? { ...dadosEmpresa.carteira_setores }
+          : {},
         canal_pagamento_padrao: dadosEmpresa.canal_pagamento_padrao || 'PIX_PRINCIPAL',
         possui_pro_labore: ehPF ? Boolean(dadosEmpresa.possui_pro_labore) : (dadosEmpresa.possui_pro_labore !== false),
         possui_funcionarios: dadosEmpresa.possui_funcionarios !== undefined ? Boolean(dadosEmpresa.possui_funcionarios) : ehPF,
@@ -2806,6 +2812,41 @@
         `${emp.nome_fantasia || emp.razao_social}: apuração Simples Nacional no Sittax ${emp.apuracao_sittax ? 'ativada' : 'desativada'}.`
       );
       return emp.apuracao_sittax;
+    }
+
+    obterResponsavelCarteiraEmpresa(empresaId, departamento) {
+      if (!empresaId || !departamento) return null;
+      const emp = (this.data.empresas || []).find(e => e.id === empresaId);
+      const respId = emp && emp.carteira_setores ? emp.carteira_setores[departamento] : null;
+      if (!respId) return null;
+      const prof = (this.data.profiles || []).find(p => p.id === respId);
+      if (!prof) return null;
+      return { id: prof.id, nome: prof.nome };
+    }
+
+    definirCarteiraSetorEmLote(empresaIds = [], departamento, responsavelId = '') {
+      if (!departamento) return { atualizadas: 0 };
+      const idSet = new Set((Array.isArray(empresaIds) ? empresaIds : []).filter(Boolean));
+      if (idSet.size === 0) return { atualizadas: 0 };
+      let atualizadas = 0;
+      (this.data.empresas || []).forEach(emp => {
+        if (!idSet.has(emp.id)) return;
+        if (!emp.carteira_setores || typeof emp.carteira_setores !== 'object') {
+          emp.carteira_setores = {};
+        }
+        emp.carteira_setores[departamento] = responsavelId || '';
+        atualizadas++;
+      });
+      if (atualizadas > 0) {
+        this.saveLocalData();
+        const prof = responsavelId ? (this.data.profiles || []).find(p => p.id === responsavelId) : null;
+        this.registrarLog(
+          'CARTEIRA_EMPRESAS',
+          'Empresas',
+          `Carteira ${departamento} atualizada em ${atualizadas} empresa(s) para ${prof ? prof.nome : 'Sem carteira definida'}.`
+        );
+      }
+      return { atualizadas };
     }
 
     gerarChecklistPadraoEmpresa(empresaId, tipoModelo = 'ABERTURA_EMPRESA', forcarRecriar = false) {
@@ -2977,6 +3018,35 @@
       return emp;
     }
 
+    _registrarAlteracaoStatusTarefa(t, user, dataEfetiva = null, acaoOuStatus = '', obs = '') {
+      if (!t) return;
+      const hoje = new Date().toISOString().slice(0, 10);
+      const dataFinal = (typeof dataEfetiva === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(dataEfetiva))
+        ? dataEfetiva
+        : hoje;
+      const autorNome = user && user.nome ? user.nome : 'Sistema';
+      const autorId = user && user.id ? user.id : null;
+      const agoraIso = new Date().toISOString();
+
+      t.status_alterado_por = autorNome;
+      t.status_alterado_por_id = autorId;
+      t.status_alterado_em = dataFinal;
+      t.status_alterado_hora = agoraIso;
+
+      if (!Array.isArray(t.historico_status)) t.historico_status = [];
+      t.historico_status.unshift({
+        status: acaoOuStatus || t.status || 'ATUALIZADA',
+        por_nome: autorNome,
+        por_id: autorId,
+        data_evento: dataFinal,
+        registrado_em: agoraIso,
+        obs: obs ? String(obs).trim().slice(0, 140) : ''
+      });
+      if (t.historico_status.length > 20) {
+        t.historico_status.length = 20;
+      }
+    }
+
     marcarEtapaTarefa(tarefaId, acao, observacao = null, opcoes = {}) {
       const idx = (this.data.tarefas || []).findIndex(t => t.id === tarefaId);
       if (idx === -1) throw new Error('Tarefa não encontrada.');
@@ -2987,6 +3057,9 @@
       }
 
       const hoje = new Date().toISOString().slice(0, 10);
+      const dataEvento = (opcoes && typeof opcoes.dataEvento === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(opcoes.dataEvento))
+        ? opcoes.dataEvento
+        : hoje;
       const textoObsInformado = (observacao !== null && observacao !== undefined) ? String(observacao).trim() : null;
 
       if (acao === 'PENDENTE') {
@@ -3013,16 +3086,16 @@
         t.motivo_pendencia = '';
         if (textoObsInformado !== null) t.protocolo_observacao = textoObsInformado;
       } else if (acao === 'ENTREGUE_NORMAL') {
-        t.data_entrega = hoje;
+        t.data_entrega = dataEvento;
         t.modalidade_entrega = 'NORMAL';
         t.motivo_pendencia = '';
-        t.status = this.calcularStatusTarefa(t.prazo_entrega, hoje, 'ENTREGUE');
+        t.status = this.calcularStatusTarefa(t.prazo_entrega, dataEvento, 'ENTREGUE');
         if (textoObsInformado !== null) t.protocolo_observacao = textoObsInformado;
       } else if (acao === 'SEM_MOVIMENTO') {
-        t.data_entrega = hoje;
+        t.data_entrega = dataEvento;
         t.modalidade_entrega = 'SEM_MOVIMENTO';
         t.motivo_pendencia = '';
-        t.status = this.calcularStatusTarefa(t.prazo_entrega, hoje, 'ENTREGUE');
+        t.status = this.calcularStatusTarefa(t.prazo_entrega, dataEvento, 'ENTREGUE');
         if (textoObsInformado !== null) {
           t.protocolo_observacao = textoObsInformado || 'Concluída Sem Movimento.';
         } else if (!t.protocolo_observacao) {
@@ -3039,6 +3112,7 @@
       if (user) {
         t.responsavel_nome = user.nome;
       }
+      this._registrarAlteracaoStatusTarefa(t, user, dataEvento, acao, t.motivo_pendencia || t.protocolo_observacao || '');
 
       // Integração automática com Controle de Guias e Protocolos:
       // Se PGDAS-D, ICMS, PIS/COFINS ou IRPJ/CSLL foi concluída COM MOVIMENTO (ENTREGUE_NORMAL), garante a guia pronta para envio/impressão.
@@ -3116,7 +3190,7 @@
       return t;
     }
 
-    atualizarTarefasEmLote(tarefaIds = [], acao = 'PENDENTE', motivoOuObs = null) {
+    atualizarTarefasEmLote(tarefaIds = [], acao = 'PENDENTE', motivoOuObs = null, dataEvento = null) {
       const idsUnicos = Array.from(new Set((tarefaIds || []).filter(Boolean)));
       if (idsUnicos.length === 0) return { atualizadas: 0, ignoradas: 0 };
 
@@ -3124,7 +3198,7 @@
       let ignoradas = 0;
       idsUnicos.forEach(id => {
         try {
-          this.marcarEtapaTarefa(id, acao, motivoOuObs, { skipSave: true });
+          this.marcarEtapaTarefa(id, acao, motivoOuObs, { skipSave: true, dataEvento });
           atualizadas++;
         } catch (_) {
           ignoradas++;
@@ -3258,6 +3332,13 @@
             data_entrega: dataEntregaFinal,
             status: statusCalculado
           };
+          this._registrarAlteracaoStatusTarefa(
+            this.data.tarefas[idx],
+            user,
+            dadosTarefa.status_alterado_em || dataEntregaFinal,
+            statusCalculado,
+            dadosTarefa.protocolo_observacao || ''
+          );
           this.sincronizarSolicitacaoPortalComTarefa(this.data.tarefas[idx]);
           this.saveLocalData();
           this.registrarLog('ATUALIZACAO_TAREFA', 'Tarefas', `Tarefa "${dadosTarefa.titulo}" atualizada (${statusCalculado}) — Obs: ${dadosTarefa.protocolo_observacao || '—'}.`);
@@ -3351,6 +3432,13 @@
       if (!tarefa.responsavel_nome) {
         tarefa.responsavel_nome = user.nome;
       }
+      this._registrarAlteracaoStatusTarefa(
+        tarefa,
+        user,
+        dataEntregaEfetiva || hoje,
+        tarefa.status,
+        tarefa.motivo_pendencia || tarefa.protocolo_observacao || ''
+      );
 
       this.sincronizarSolicitacaoPortalComTarefa(tarefa);
       this.saveLocalData();
@@ -3580,7 +3668,8 @@
               const diaPrazoEfetivo = ehIssMod ? this.obterDiaVencimentoIssEmpresa(emp) : mod.dia_prazo_padrao;
               const prazoBruto = this.calcularDataMesSubsequente(competencia, diaPrazoEfetivo);
               const prazoData = deveAntecipar ? this.anteciparParaDiaUtil(prazoBruto, ehIrpjMod) : prazoBruto;
-              const colabSetor = this.data.profiles.find(p => p.departamento === mod.departamento && p.ativo);
+              const respCarteira = this.obterResponsavelCarteiraEmpresa(emp.id, mod.departamento);
+              const colabSetor = respCarteira || this.data.profiles.find(p => p.departamento === mod.departamento && p.ativo);
 
               this.data.tarefas.push({
                 id: `tar-gen-${Date.now()}-${criadas}-${Math.random().toString(36).slice(2, 5)}`,
@@ -3595,6 +3684,7 @@
                 data_entrega: null,
                 modalidade_entrega: null,
                 status: 'NAO_INICIADA',
+                responsavel_id: respCarteira ? respCarteira.id : (colabSetor ? colabSetor.id : null),
                 responsavel_nome: colabSetor ? colabSetor.nome : 'Luis Filipe (Zioto Contabilidade)',
                 protocolo_observacao: ''
               });

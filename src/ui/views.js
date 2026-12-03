@@ -660,6 +660,7 @@ window.ZGestorViews = {
     const fObrigacao = appState.filtroTarefaObrigacao || 'TODOS';
     const fStatus = appState.filtroTarefaStatus || 'TODOS';
     const fTransmissao = appState.filtroTarefaTransmissao || 'TODAS';
+    const fCarteira = appState.filtroTarefaCarteira || 'TODOS';
     const fBusca = (appState.filtroTarefaBusca || '').toLowerCase().trim();
     const fGuiaTipo = appState.filtroGuiaImpostoTipo || 'TODOS';
     const fGuiaStatus = appState.filtroGuiaImpostoStatus || 'TODOS';
@@ -688,6 +689,18 @@ window.ZGestorViews = {
     if (fObrigacao !== 'TODOS') lista = lista.filter(t => (t.titulo || '') === fObrigacao);
     if (fTransmissao === 'TRANSMISSOES') lista = lista.filter(t => db.ehTarefaTransmissaoObrigacao(t));
     else if (fTransmissao === 'OUTRAS') lista = lista.filter(t => !db.ehTarefaTransmissaoObrigacao(t));
+    if (fCarteira !== 'TODOS') {
+      lista = lista.filter(t => {
+        const resp = db.obterResponsavelCarteiraEmpresa(t.empresa_id, t.departamento);
+        if (fCarteira === 'MINHA_CARTEIRA') {
+          return Boolean(user && ((resp && resp.id === user.id) || t.responsavel_id === user.id));
+        }
+        if (fCarteira === 'SEM_CARTEIRA') {
+          return !resp;
+        }
+        return Boolean(resp && resp.id === fCarteira);
+      });
+    }
     if (fStatus !== 'TODOS') {
       if (fStatus === 'NAO_INICIADA') {
         lista = lista.filter(t => db.obterStatusSimplesTarefa(t) === 'NAO_INICIADA');
@@ -1408,6 +1421,27 @@ window.ZGestorViews = {
                   📋 Demais Rotinas
                 </button>
               </div>
+
+              <div class="inline-flex items-center gap-1.5">
+                <select
+                  onchange="ZGestorApp.setFiltro('filtroTarefaCarteira', this.value)"
+                  title="Filtrar opcionalmente por carteira do colaborador"
+                  class="rounded-xl bg-white border border-slate-300 px-2.5 py-1.5 text-xs font-semibold text-slate-800">
+                  <option value="TODOS" ${fCarteira === 'TODOS' ? 'selected' : ''}>👥 Todas as Carteiras</option>
+                  <option value="MINHA_CARTEIRA" ${fCarteira === 'MINHA_CARTEIRA' ? 'selected' : ''}>⭐ Minha Carteira</option>
+                  <option value="SEM_CARTEIRA" ${fCarteira === 'SEM_CARTEIRA' ? 'selected' : ''}>⚪ Sem Carteira Definida</option>
+                  ${(db.data.profiles || []).filter(p => p.ativo && p.cargo !== 'CLIENTE').map(p => `
+                    <option value="${p.id}" ${fCarteira === p.id ? 'selected' : ''}>👤 Carteira: ${this.escapeHtml(p.nome)}</option>
+                  `).join('')}
+                </select>
+                <button
+                  type="button"
+                  onclick="ZGestorApp.openModalGerenciarCarteiras()"
+                  title="Separar ou alterar empresas por carteira"
+                  class="px-2.5 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 text-xs font-bold whitespace-nowrap cursor-pointer">
+                  👥 Carteiras
+                </button>
+              </div>
             </div>
 
             <!-- SELETOR DE VISUALIZAÇÃO MODERNO: LISTA | KANBAN | CALENDÁRIO -->
@@ -1610,6 +1644,19 @@ window.ZGestorViews = {
                   return '<span class="px-1.5 py-0.5 rounded text-[10px] font-extrabold bg-cyan-100 text-cyan-900 border border-cyan-400 shadow-2xs" title="Apuração do Simples Nacional realizada no Sittax">⚡ Sittax</span>';
                 };
 
+                const badgeCarteira = (t) => {
+                  const resp = db.obterResponsavelCarteiraEmpresa(t.empresa_id, t.departamento);
+                  if (!resp) return '';
+                  return `<span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200" title="Carteira do setor ${t.departamento}">👤 ${this.escapeHtml(resp.nome.split(' ')[0])}</span>`;
+                };
+
+                const renderAuditoriaStatus = (t) => {
+                  if (!t || (!t.status_alterado_por && !t.status_alterado_em)) return '';
+                  const por = this.escapeHtml(t.status_alterado_por || 'Sistema');
+                  const dt = t.status_alterado_em ? this.formatDate(t.status_alterado_em) : '';
+                  return `<div class="text-[10px] text-slate-500 mt-0.5 flex items-center gap-1 flex-wrap"><span class="font-semibold text-slate-600">Alterado por ${por}</span>${dt ? `<span>em ${dt}</span>` : ''}</div>`;
+                };
+
                 const svgEdit = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/></svg>';
                 const svgTrash = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>';
 
@@ -1687,6 +1734,7 @@ window.ZGestorViews = {
                                         />
                                         ${badgeSetor(t.departamento)}
                                         ${badgeRegime(emp)} ${badgeSittax(emp)}
+                                        ${badgeCarteira(t)}
                                         ${t.tipo === 'TRIMESTRAL' ? '<span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-teal-100 text-teal-800 border border-teal-200">Trimestral</span>' : ''}
                                         ${t.modalidade_entrega === 'SEM_MOVIMENTO' ? '<span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-sky-100 text-sky-800">Sem Mov.</span>' : ''}
                                       </div>
@@ -1706,6 +1754,7 @@ window.ZGestorViews = {
                                       </div>
                                       ${renderBlocoMotivoPendente(t)}
                                       ${renderCardRetificarTarefa(t)}
+                                      ${renderAuditoriaStatus(t)}
                                       ${t.icms_apuracao_definida ? `
                                         <div class="flex flex-wrap gap-1 mt-1.5">
                                           ${t.icms_sem_movimento
@@ -1913,6 +1962,7 @@ window.ZGestorViews = {
                                             <span class="text-xs font-extrabold text-slate-900">${this.escapeHtml(this.nomeEmp(emp, { comCodigo: true, fallbackObj: t }))}</span>
                                             ${badgeSetor(t.departamento)}
                                             ${badgeRegime(emp)} ${badgeSittax(emp)}
+                                            ${badgeCarteira(t)}
                                             <span class="text-[11px] font-bold ${atrasada ? 'text-rose-600' : 'text-slate-400'}">• Prazo: ${this.formatDate(t.prazo_entrega)}</span>
                                           </div>
                                           <div class="text-xs font-semibold text-slate-700 mt-0.5 flex flex-wrap items-center gap-2">
@@ -1929,6 +1979,7 @@ window.ZGestorViews = {
                                                 : (t.icms_apuracao_tipos || []).map(tp => `<span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-bold">Apurado: ${this.escapeHtml(tp)}</span>`).join('')}
                                             </div>
                                           ` : (t.protocolo_observacao && stLinha !== 'PENDENTE') ? `<div class="text-[11px] text-slate-500 mt-0.5 truncate">Obs: ${this.escapeHtml(t.protocolo_observacao)}</div>` : ''}
+                                          ${renderAuditoriaStatus(t)}
                                         </div>
                                       </div>
                                     </div>
@@ -2032,6 +2083,20 @@ window.ZGestorViews = {
                       <span>📅</span> Prazo Vencimento
                     </span>
                     <span class="font-bold text-slate-800">${this.formatDate(sidePeekTarefa.prazo_entrega)}</span>
+                  </div>
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="text-slate-500 flex items-center gap-1.5 font-mono text-[11px] shrink-0">
+                      <span>👥</span> Carteira (${this.escapeHtml(sidePeekTarefa.departamento)})
+                    </span>
+                    <select
+                      onchange="ZGestorApp.alterarCarteiraEmpresaSetor('${sidePeekEmpresa.id}', '${sidePeekTarefa.departamento}', this.value)"
+                      class="max-w-[180px] rounded-lg border border-slate-300 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-800">
+                      <option value="">Sem carteira definida</option>
+                      ${(db.data.profiles || []).filter(p => p.ativo && p.cargo !== 'CLIENTE').map(p => {
+                        const respAtualId = sidePeekEmpresa.carteira_setores && sidePeekEmpresa.carteira_setores[sidePeekTarefa.departamento];
+                        return `<option value="${p.id}" ${respAtualId === p.id ? 'selected' : ''}>${this.escapeHtml(p.nome)}</option>`;
+                      }).join('')}
+                    </select>
                   </div>
                   <div class="flex items-center justify-between">
                     <span class="text-slate-500 flex items-center gap-1.5 font-mono text-[11px]">
@@ -2148,16 +2213,30 @@ window.ZGestorViews = {
                     </div>
                   </div>
 
-                  <!-- Campo de Data de Entrega (se concluído) -->
+                  <!-- Campo de Data da Situação / Entrega (sempre editável) -->
                   <div>
-                    <label class="block font-bold text-slate-700 mb-1 uppercase text-[10px] tracking-wider">Data de Entrega (se concluído)</label>
+                    <label class="block font-bold text-slate-700 mb-1 uppercase text-[10px] tracking-wider">Data da Situação / Entrega (editável)</label>
                     <input
                       type="date"
                       id="notion-sp-data-entrega"
-                      value="${sidePeekTarefa.data_entrega || hoje}"
+                      value="${sidePeekTarefa.data_entrega || sidePeekTarefa.status_alterado_em || hoje}"
                       class="w-full rounded-xl bg-white border border-slate-300 px-3 py-1.5 text-xs text-slate-800"
                     />
                   </div>
+                  ${(sidePeekTarefa.status_alterado_por || sidePeekTarefa.status_alterado_em) ? `
+                    <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1 text-[11px]">
+                      <div class="font-bold text-slate-700">
+                        Última alteração: <span class="text-indigo-700">${this.escapeHtml(sidePeekTarefa.status_alterado_por || 'Sistema')}</span>${sidePeekTarefa.status_alterado_em ? ` em <span class="font-mono">${this.formatDate(sidePeekTarefa.status_alterado_em)}</span>` : ''}
+                      </div>
+                      ${Array.isArray(sidePeekTarefa.historico_status) && sidePeekTarefa.historico_status.length > 1 ? `
+                        <div class="pt-1 border-t border-slate-200/80 space-y-0.5 max-h-24 overflow-y-auto text-[10px] text-slate-500">
+                          ${sidePeekTarefa.historico_status.slice(0, 5).map(h => `
+                            <div>• <strong>${this.escapeHtml(h.por_nome || 'Sistema')}</strong> — ${this.escapeHtml(h.status)} (${this.formatDate(h.data_evento)})</div>
+                          `).join('')}
+                        </div>
+                      ` : ''}
+                    </div>
+                  ` : ''}
 
                   <!-- Motivo da Pendência / Observações -->
                   <div>
@@ -5868,7 +5947,7 @@ window.ZGestorViews = {
           <div class="zg-auth-footer mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-400">
             <span>ZGestor Enterprise PWA</span>
             <span class="zg-auth-version inline-flex items-center gap-1 font-mono font-semibold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
-              <span class="zg-auth-dot w-1.5 h-1.5 rounded-full bg-emerald-500" style="width:6px;height:6px;"></span> ${window.ZGESTOR_VERSION || 'v1.5.15'}
+              <span class="zg-auth-dot w-1.5 h-1.5 rounded-full bg-emerald-500" style="width:6px;height:6px;"></span> ${window.ZGESTOR_VERSION || 'v1.5.16'}
             </span>
           </div>
         </div>
