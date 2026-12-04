@@ -2828,7 +2828,7 @@
       const u = user || this.getCurrentUser();
       if (!tarefa || !u) return false;
       const respCarteira = this.obterResponsavelCarteiraEmpresa(tarefa.empresa_id, tarefa.departamento);
-      if (respCarteira && respCarteira.id === u.id) return true;
+      if (respCarteira) return respCarteira.id === u.id;
       if (tarefa.responsavel_id && tarefa.responsavel_id === u.id) return true;
       if (tarefa.responsavel_nome && u.nome && String(tarefa.responsavel_nome).trim().toLowerCase() === String(u.nome).trim().toLowerCase()) {
         return true;
@@ -2840,6 +2840,7 @@
       if (!departamento) return { atualizadas: 0 };
       const idSet = new Set((Array.isArray(empresaIds) ? empresaIds : []).filter(Boolean));
       if (idSet.size === 0) return { atualizadas: 0 };
+      const prof = responsavelId ? (this.data.profiles || []).find(p => p.id === responsavelId) : null;
       let atualizadas = 0;
       (this.data.empresas || []).forEach(emp => {
         if (!idSet.has(emp.id)) return;
@@ -2850,8 +2851,15 @@
         atualizadas++;
       });
       if (atualizadas > 0) {
+        if (prof) {
+          (this.data.tarefas || []).forEach(t => {
+            if (t && idSet.has(t.empresa_id) && t.departamento === departamento && !t.data_entrega) {
+              t.responsavel_id = prof.id;
+              t.responsavel_nome = prof.nome;
+            }
+          });
+        }
         this.saveLocalData();
-        const prof = responsavelId ? (this.data.profiles || []).find(p => p.id === responsavelId) : null;
         this.registrarLog(
           'CARTEIRA_EMPRESAS',
           'Empresas',
