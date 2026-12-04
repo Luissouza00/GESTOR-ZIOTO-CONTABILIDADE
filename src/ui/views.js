@@ -294,6 +294,50 @@ window.ZGestorViews = {
     };
   },
 
+  renderCardDiaCalendario(dataStr, diaNum, doDia = [], hoje = '', selecionado = false) {
+    const total = doDia.length;
+    const concluidas = doDia.filter(t => Boolean(t.data_entrega)).length;
+    const atrasadas = doDia.filter(t => !t.data_entrega && t.prazo_entrega < hoje).length;
+    const ehHoje = dataStr === hoje;
+    const numStr = String(diaNum).padStart(2, '0');
+
+    let barCls = '';
+    if (atrasadas > 0) barCls = 'bg-rose-500';
+    else if (total > concluidas) barCls = 'bg-amber-500';
+    else if (concluidas > 0) barCls = 'bg-emerald-500';
+
+    return `
+      <button
+        type="button"
+        onclick="ZGestorApp.selecionarDiaCalendario('${dataStr}')"
+        class="text-left min-h-[104px] p-2.5 rounded-xl border transition flex flex-col justify-between gap-1.5 cursor-pointer ${ehHoje ? 'bg-emerald-50/70 border-2 border-emerald-500 shadow-xs' : 'bg-white border-slate-200 hover:border-indigo-300 hover:bg-slate-50/60'} ${selecionado ? 'ring-2 ring-indigo-500 border-indigo-500' : ''}">
+        <div class="space-y-1.5 w-full">
+          <div class="flex items-center justify-between">
+            <span class="text-sm font-extrabold ${ehHoje ? 'text-emerald-700' : 'text-slate-900'}">${numStr}</span>
+          </div>
+          ${atrasadas > 0 ? `
+            <div>
+              <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-700">
+                ● ${atrasadas} ${atrasadas === 1 ? 'atrasada' : 'atrasadas'}
+              </span>
+            </div>
+          ` : ''}
+          ${concluidas > 0 ? `
+            <div>
+              <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-sky-100 text-sky-700">
+                ✓ ${concluidas} ${concluidas === 1 ? 'concluída' : 'concluídas'}
+              </span>
+            </div>
+          ` : ''}
+          ${total > 0 ? `
+            <div class="text-[11px] font-medium text-slate-600">${total} ${total === 1 ? 'tarefa' : 'tarefas'}</div>
+          ` : ''}
+        </div>
+        ${barCls ? `<div class="w-full h-1.5 rounded-full ${barCls} mt-1"></div>` : '<div class="h-1.5"></div>'}
+      </button>
+    `;
+  },
+
   // ===========================================================================
   // 1. DASHBOARD EXECUTIVO
   // (HONORÁRIOS EXIBIDO SOMENTE PARA QUEM TEM ACESSO: ADMIN OU FINANCEIRO)
@@ -305,6 +349,7 @@ window.ZGestorViews = {
     const user = db.getCurrentUser() || { nome: 'Administrador', departamento: 'TODOS', cargo: 'ADMIN' };
     const canSeeHon = db.canAccessModule('honorarios', user);
     const hoje = new Date().toISOString().slice(0, 10);
+    const somenteMinhas = Boolean(appState.dashboardSomenteMinhas);
 
     db.sincronizarSaldosAnterioresHonorarios(comp);
     db.sincronizarPendenciasParcelamento(comp);
@@ -315,7 +360,10 @@ window.ZGestorViews = {
       return e.status === 'EM_ONBOARDING' && !prog.completo;
     });
 
-    const tarefasVisiveis = db.getTarefasVisiveis(true).filter(t => t.competencia === comp);
+    const todasTarefasComp = db.getTarefasVisiveis(true).filter(t => t.competencia === comp);
+    const tarefasVisiveis = somenteMinhas
+      ? todasTarefasComp.filter(t => db.tarefaPertenceAoUsuario(t, user))
+      : todasTarefasComp;
     const tarefasEntreguesPrazo = tarefasVisiveis.filter(t => t.data_entrega && t.data_entrega <= t.prazo_entrega);
     const tarefasEntreguesAtraso = tarefasVisiveis.filter(t => t.data_entrega && t.data_entrega > t.prazo_entrega);
     const tarefasPendentes = tarefasVisiveis.filter(t => !t.data_entrega);
@@ -343,7 +391,7 @@ window.ZGestorViews = {
 
     const depts = ['FISCAL', 'CONTABIL', 'PESSOAL', 'FINANCEIRO', 'SOCIETARIO'];
     const deptStats = depts.map(d => {
-      const todas = db.data.tarefas.filter(t => t.competencia === comp && t.departamento === d);
+      const todas = tarefasVisiveis.filter(t => t.departamento === d);
       const concluidas = todas.filter(t => Boolean(t.data_entrega));
       const perc = todas.length > 0 ? Math.round((concluidas.length / todas.length) * 100) : 0;
       return { id: d, total: todas.length, concluidas: concluidas.length, perc };
@@ -368,6 +416,12 @@ window.ZGestorViews = {
             </p>
           </div>
           <div class="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onclick="ZGestorApp.toggleDashboardMinhasObrigacoes()"
+              class="px-3.5 py-2 rounded-xl font-bold text-xs flex items-center gap-1.5 transition cursor-pointer ${somenteMinhas ? 'bg-amber-400 text-slate-950 shadow' : 'bg-white/15 hover:bg-white/25 text-white'}">
+              <span>⭐ ${somenteMinhas ? 'Minhas Obrigações (Ativo)' : 'Minhas Obrigações'}</span>
+            </button>
             <button onclick="ZGestorReports.emitirRelatorioAba('dashboard', ZGestorApp.state)" class="px-3.5 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-white font-semibold text-xs flex items-center gap-1.5 transition">
               <i data-lucide="printer" class="w-4 h-4"></i>
               Relatório Gerencial
@@ -638,6 +692,81 @@ window.ZGestorViews = {
             </div>
           </div>
         </div>
+
+        <!-- Calendário da Semana Atual -->
+        ${(() => {
+          const refDate = new Date();
+          const domingo = new Date(refDate.getFullYear(), refDate.getMonth(), refDate.getDate() - refDate.getDay());
+          const diasSemanaCfg = [
+            { label: 'DOM', cls: 'text-orange-500' },
+            { label: 'SEG', cls: 'text-slate-700' },
+            { label: 'TER', cls: 'text-slate-700' },
+            { label: 'QUA', cls: 'text-slate-700' },
+            { label: 'QUI', cls: 'text-slate-700' },
+            { label: 'SEX', cls: 'text-slate-700' },
+            { label: 'SÁB', cls: 'text-orange-500' }
+          ];
+          const diasSemanaCards = diasSemanaCfg.map((ds, idx) => {
+            const dt = new Date(domingo.getFullYear(), domingo.getMonth(), domingo.getDate() + idx);
+            const y = dt.getFullYear();
+            const m = String(dt.getMonth() + 1).padStart(2, '0');
+            const d = String(dt.getDate()).padStart(2, '0');
+            const dataStr = `${y}-${m}-${d}`;
+            const doDia = tarefasVisiveis.filter(t => t.prazo_entrega === dataStr);
+            return { ...ds, diaNum: d, dataStr, doDia };
+          });
+          const diaSel = appState.calendarioDiaSelecionado;
+          const tarefasDiaSel = diaSel ? tarefasVisiveis.filter(t => t.prazo_entrega === diaSel) : [];
+          return `
+            <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm space-y-3">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 class="text-sm font-bold text-slate-900 flex items-center gap-2">
+                    <i data-lucide="calendar-days" class="w-4 h-4 text-indigo-600"></i>
+                    <span>Calendário da Semana Atual (${diasSemanaCards[0].diaNum}/${diasSemanaCards[0].dataStr.slice(5, 7)} a ${diasSemanaCards[6].diaNum}/${diasSemanaCards[6].dataStr.slice(5, 7)})</span>
+                    ${somenteMinhas ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-100 text-amber-900 border border-amber-300">⭐ Somente Minhas Obrigações</span>' : ''}
+                  </h2>
+                  <p class="text-xs text-slate-500">Clique em qualquer dia da semana para visualizar as obrigações daquele vencimento.</p>
+                </div>
+                <button
+                  type="button"
+                  onclick="ZGestorApp.setModoVisualizacaoTarefas('calendario'); ZGestorApp.navigate('tarefas');"
+                  class="px-3 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold text-xs cursor-pointer">
+                  Ver Calendário Completo →
+                </button>
+              </div>
+
+              <div class="grid grid-cols-7 gap-2 text-center text-[11px] font-extrabold tracking-wide">
+                ${diasSemanaCards.map(dc => `<div class="py-1 ${dc.cls}">${dc.label}</div>`).join('')}
+              </div>
+              <div class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
+                ${diasSemanaCards.map(dc => this.renderCardDiaCalendario(dc.dataStr, dc.diaNum, dc.doDia, hoje, diaSel === dc.dataStr)).join('')}
+              </div>
+
+              ${diaSel ? `
+                <div class="mt-2 p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+                  <div class="flex items-center justify-between">
+                    <span class="text-xs font-extrabold text-slate-900">Obrigações em ${this.formatDate(diaSel)} (${tarefasDiaSel.length})</span>
+                    <button type="button" onclick="ZGestorApp.selecionarDiaCalendario('${diaSel}')" class="text-xs font-bold text-slate-500 hover:text-slate-800 cursor-pointer">Fechar ✕</button>
+                  </div>
+                  ${tarefasDiaSel.length === 0 ? '<div class="text-xs text-slate-400">Nenhuma obrigação com vencimento nesta data.</div>' : `
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-1.5 max-h-56 overflow-y-auto">
+                      ${tarefasDiaSel.map(t => {
+                        const emp = this.obterEmp(db, t.empresa_id, t);
+                        return `
+                          <button type="button" onclick="ZGestorApp.irParaTarefa('${t.id}', '${t.empresa_id}')" class="text-left p-2 rounded-lg bg-white border border-slate-200 hover:border-indigo-400 flex items-center justify-between gap-2 text-xs cursor-pointer">
+                            <span class="truncate"><strong>${this.escapeHtml(this.nomeEmp(emp, { comCodigo: true, fallbackObj: t }))}</strong> — ${this.escapeHtml(t.titulo)}</span>
+                            <span class="text-[10px] font-bold shrink-0 ${t.data_entrega ? 'text-emerald-700' : 'text-amber-700'}">${t.data_entrega ? '✓ Concluída' : 'Pendente'}</span>
+                          </button>
+                        `;
+                      }).join('')}
+                    </div>
+                  `}
+                </div>
+              ` : ''}
+            </div>
+          `;
+        })()}
       </div>
     `;
   },
@@ -693,7 +822,7 @@ window.ZGestorViews = {
       lista = lista.filter(t => {
         const resp = db.obterResponsavelCarteiraEmpresa(t.empresa_id, t.departamento);
         if (fCarteira === 'MINHA_CARTEIRA') {
-          return Boolean(user && ((resp && resp.id === user.id) || t.responsavel_id === user.id));
+          return db.tarefaPertenceAoUsuario(t, user);
         }
         if (fCarteira === 'SEM_CARTEIRA') {
           return !resp;
@@ -1423,6 +1552,13 @@ window.ZGestorViews = {
               </div>
 
               <div class="inline-flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onclick="ZGestorApp.toggleMinhasObrigacoesTarefas()"
+                  title="Ver somente as obrigações delegadas para mim"
+                  class="px-2.5 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer whitespace-nowrap ${fCarteira === 'MINHA_CARTEIRA' ? 'bg-amber-400 text-slate-950 border-amber-500 shadow-2xs' : 'bg-amber-50 hover:bg-amber-100 text-amber-900 border-amber-200'}">
+                  ⭐ Minhas Obrigações
+                </button>
                 <select
                   onchange="ZGestorApp.setFiltro('filtroTarefaCarteira', this.value)"
                   title="Filtrar opcionalmente por carteira do colaborador"
@@ -1816,72 +1952,77 @@ window.ZGestorViews = {
                   const prefixoMes = `${anoCal}-${String(mesCal).padStart(2, '0')}`;
 
                   const tarefasForaMes = lista.filter(t => !t.prazo_entrega || !t.prazo_entrega.startsWith(prefixoMes));
-                  const diasSemana = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+                  const diasSemanaCfg = [
+                    { label: 'DOM', cls: 'text-orange-500' },
+                    { label: 'SEG', cls: 'text-slate-700' },
+                    { label: 'TER', cls: 'text-slate-700' },
+                    { label: 'QUA', cls: 'text-slate-700' },
+                    { label: 'QUI', cls: 'text-slate-700' },
+                    { label: 'SEX', cls: 'text-slate-700' },
+                    { label: 'SÁB', cls: 'text-orange-500' }
+                  ];
                   const celulas = [];
                   for (let i = 0; i < offsetInicio; i++) celulas.push(null);
                   for (let d = 1; d <= totalDias; d++) celulas.push(d);
+                  const diaSel = appState.calendarioDiaSelecionado;
+                  const tarefasDiaSel = diaSel ? lista.filter(t => t.prazo_entrega === diaSel) : [];
 
                   return `
-                    <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-                      <div class="px-4 py-3 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                    <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 space-y-3">
+                      <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-200">
                         <div class="flex items-center gap-2">
                           <i data-lucide="calendar-days" class="w-4 h-4 text-indigo-600"></i>
                           <span class="text-xs font-extrabold text-slate-900">Calendário de Vencimentos — ${sub.label}</span>
                           <span class="text-[11px] text-slate-500">(${lista.length} obrigações no filtro)</span>
                         </div>
-                        <div class="flex flex-wrap items-center gap-2 text-[10px] font-bold">
-                          <span class="inline-flex items-center gap-1 text-emerald-700"><span class="w-2 h-2 rounded-full bg-emerald-500"></span>Concluída</span>
-                          <span class="inline-flex items-center gap-1 text-sky-700"><span class="w-2 h-2 rounded-full bg-sky-500"></span>Sem Mov.</span>
-                          <span class="inline-flex items-center gap-1 text-amber-700"><span class="w-2 h-2 rounded-full bg-amber-500"></span>Docs/Andamento</span>
-                          <span class="inline-flex items-center gap-1 text-rose-700"><span class="w-2 h-2 rounded-full bg-rose-500"></span>Atrasada</span>
+                        <div class="flex flex-wrap items-center gap-3 text-[10px] font-bold">
+                          <span class="inline-flex items-center gap-1 text-rose-700"><span class="w-2.5 h-1.5 rounded-full bg-rose-500"></span>Com atrasadas</span>
+                          <span class="inline-flex items-center gap-1 text-amber-700"><span class="w-2.5 h-1.5 rounded-full bg-amber-500"></span>Pendentes</span>
+                          <span class="inline-flex items-center gap-1 text-emerald-700"><span class="w-2.5 h-1.5 rounded-full bg-emerald-500"></span>Tudo concluído / Hoje</span>
                         </div>
                       </div>
 
-                      <div class="grid grid-cols-7 border-b border-slate-200 bg-slate-50/60 text-center text-[11px] font-extrabold text-slate-600">
-                        ${diasSemana.map(ds => `<div class="py-2 border-r last:border-r-0 border-slate-200">${ds}</div>`).join('')}
+                      <div class="grid grid-cols-7 gap-2 text-center text-[11px] font-extrabold tracking-wide">
+                        ${diasSemanaCfg.map(ds => `<div class="py-1 ${ds.cls}">${ds.label}</div>`).join('')}
                       </div>
 
-                      <div class="grid grid-cols-7 divide-x divide-y divide-slate-200">
+                      <div class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
                         ${celulas.map(dia => {
-                          if (!dia) return '<div class="min-h-[105px] bg-slate-50/50"></div>';
+                          if (!dia) return '<div class="min-h-[104px] rounded-xl bg-slate-50/70 border border-slate-100"></div>';
                           const dataStr = `${prefixoMes}-${String(dia).padStart(2, '0')}`;
                           const doDia = lista.filter(t => t.prazo_entrega === dataStr);
-                          const ehHoje = dataStr === hoje;
-                          return `
-                            <div class="min-h-[105px] p-1.5 flex flex-col gap-1 ${ehHoje ? 'bg-indigo-50/40' : 'bg-white'}">
-                              <div class="flex items-center justify-between px-1">
-                                <span class="text-[11px] font-extrabold ${ehHoje ? 'bg-indigo-600 text-white px-1.5 py-0.5 rounded-full' : 'text-slate-700'}">${dia}</span>
-                                ${doDia.length > 0 ? `<span class="text-[10px] font-bold text-slate-400">${doDia.length}</span>` : ''}
-                              </div>
-                              <div class="space-y-1 max-h-[120px] overflow-y-auto">
-                                ${doDia.map(t => {
-                                  const emp = this.obterEmp(db, t.empresa_id, t);
-                                  const st = db.obterStatusSimplesTarefa(t);
-                                  const atrasada = !t.data_entrega && t.prazo_entrega < hoje;
-                                  let chipCls = 'bg-slate-100 text-slate-700 border-slate-200';
-                                  if (st === 'ENTREGUE' && t.modalidade_entrega === 'SEM_MOVIMENTO') chipCls = 'bg-sky-50 text-sky-800 border-sky-200';
-                                  else if (st === 'ENTREGUE' || st === 'CONFERIDO') chipCls = 'bg-emerald-50 text-emerald-800 border-emerald-200';
-                                  else if (atrasada) chipCls = 'bg-rose-50 text-rose-800 border-rose-300';
-                                  else if (st === 'PENDENTE' || st === 'EM_ANDAMENTO') chipCls = 'bg-amber-50 text-amber-800 border-amber-200';
-
-                                  return `
-                                    <button
-                                      type="button"
-                                      onclick="ZGestorApp.abrirNotionSidePeek('${t.id}')"
-                                      title="${this.escapeHtml(this.nomeEmp(emp, { comCodigo: true, fallbackObj: t }))} — ${this.escapeHtml(t.titulo)}"
-                                      class="w-full text-left px-1.5 py-1 rounded-md border text-[10px] leading-tight truncate hover:ring-1 hover:ring-indigo-400 transition cursor-pointer ${chipCls}">
-                                      <strong class="font-bold">${this.escapeHtml(this.nomeEmp(emp, { fallbackObj: t }))}</strong>: ${this.escapeHtml(t.titulo)}
-                                    </button>
-                                  `;
-                                }).join('')}
-                              </div>
-                            </div>
-                          `;
+                          return this.renderCardDiaCalendario(dataStr, dia, doDia, hoje, diaSel === dataStr);
                         }).join('')}
                       </div>
 
+                      ${diaSel ? `
+                        <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+                          <div class="flex items-center justify-between">
+                            <span class="text-xs font-extrabold text-slate-900">Obrigações em ${this.formatDate(diaSel)} (${tarefasDiaSel.length})</span>
+                            <button type="button" onclick="ZGestorApp.selecionarDiaCalendario('${diaSel}')" class="text-xs font-bold text-slate-500 hover:text-slate-800 cursor-pointer">Fechar ✕</button>
+                          </div>
+                          ${tarefasDiaSel.length === 0 ? '<div class="text-xs text-slate-400">Nenhuma obrigação com vencimento nesta data.</div>' : `
+                            <div class="grid grid-cols-1 md:grid-cols-2 gap-1.5 max-h-64 overflow-y-auto">
+                              ${tarefasDiaSel.map(t => {
+                                const emp = this.obterEmp(db, t.empresa_id, t);
+                                const st = db.obterStatusSimplesTarefa(t);
+                                const atrasada = !t.data_entrega && t.prazo_entrega < hoje;
+                                return `
+                                  <button type="button" onclick="ZGestorApp.abrirNotionSidePeek('${t.id}')" class="text-left p-2 rounded-lg bg-white border border-slate-200 hover:border-indigo-400 flex items-center justify-between gap-2 text-xs cursor-pointer">
+                                    <span class="truncate"><strong>${this.escapeHtml(this.nomeEmp(emp, { comCodigo: true, fallbackObj: t }))}</strong> — ${this.escapeHtml(t.titulo)}</span>
+                                    <span class="text-[10px] font-bold shrink-0 ${st === 'ENTREGUE' || st === 'CONFERIDO' ? 'text-emerald-700' : atrasada ? 'text-rose-600' : 'text-amber-700'}">
+                                      ${st === 'ENTREGUE' || st === 'CONFERIDO' ? (t.modalidade_entrega === 'SEM_MOVIMENTO' ? 'Sem Mov.' : '✓ Concluída') : atrasada ? '⚠ Atrasada' : 'Pendente'}
+                                    </span>
+                                  </button>
+                                `;
+                              }).join('')}
+                            </div>
+                          `}
+                        </div>
+                      ` : ''}
+
                       ${tarefasForaMes.length > 0 ? `
-                        <div class="p-3 bg-slate-50 border-t border-slate-200 text-xs text-slate-600">
+                        <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600">
                           <strong>Outras datas (${tarefasForaMes.length}):</strong>
                           <div class="flex flex-wrap gap-1.5 mt-1.5">
                             ${tarefasForaMes.slice(0, 12).map(t => {
@@ -5947,7 +6088,7 @@ window.ZGestorViews = {
           <div class="zg-auth-footer mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-400">
             <span>ZGestor Enterprise PWA</span>
             <span class="zg-auth-version inline-flex items-center gap-1 font-mono font-semibold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
-              <span class="zg-auth-dot w-1.5 h-1.5 rounded-full bg-emerald-500" style="width:6px;height:6px;"></span> ${window.ZGESTOR_VERSION || 'v1.5.17'}
+              <span class="zg-auth-dot w-1.5 h-1.5 rounded-full bg-emerald-500" style="width:6px;height:6px;"></span> ${window.ZGESTOR_VERSION || 'v1.5.18'}
             </span>
           </div>
         </div>

@@ -2824,6 +2824,18 @@
       return { id: prof.id, nome: prof.nome };
     }
 
+    tarefaPertenceAoUsuario(tarefa, user = null) {
+      const u = user || this.getCurrentUser();
+      if (!tarefa || !u) return false;
+      const respCarteira = this.obterResponsavelCarteiraEmpresa(tarefa.empresa_id, tarefa.departamento);
+      if (respCarteira && respCarteira.id === u.id) return true;
+      if (tarefa.responsavel_id && tarefa.responsavel_id === u.id) return true;
+      if (tarefa.responsavel_nome && u.nome && String(tarefa.responsavel_nome).trim().toLowerCase() === String(u.nome).trim().toLowerCase()) {
+        return true;
+      }
+      return false;
+    }
+
     definirCarteiraSetorEmLote(empresaIds = [], departamento, responsavelId = '') {
       if (!departamento) return { atualizadas: 0 };
       const idSet = new Set((Array.isArray(empresaIds) ? empresaIds : []).filter(Boolean));
