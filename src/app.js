@@ -55,6 +55,8 @@ window.ZGestorApp = {
     filtroTarefaTransmissao: 'TODAS',
     filtroTarefaCarteira: 'TODOS',
     ordenacaoTarefas: 'ALFABETICA',
+    dashboardSomenteMinhas: false,
+    calendarioDiaSelecionado: null,
     filtroGuiaImpostoTipo: 'TODOS',
     filtroGuiaImpostoStatus: 'TODOS',
     filtroGuiaPreferenciaEnvio: 'TODOS',
@@ -1126,7 +1128,7 @@ window.ZGestorApp = {
     const toggleBtnEl = document.getElementById('sidebar-toggle-btn');
     const versionEl = document.getElementById('sidebar-system-version');
     const versionCollapsedEl = document.getElementById('sidebar-collapsed-version');
-    const versaoAtual = window.ZGESTOR_VERSION || 'v1.5.17';
+    const versaoAtual = window.ZGESTOR_VERSION || 'v1.5.18';
 
     if (versionEl) versionEl.textContent = versaoAtual;
     if (versionCollapsedEl) {
@@ -1591,7 +1593,7 @@ window.ZGestorApp = {
             <span>${this.state.temaEscuro ? '☀️ Modo Claro' : '🌙 Modo Escuro'}</span>
           </button>
           <span class="hidden lg:inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-100 text-slate-600 border border-slate-200 font-mono font-bold text-[10.5px]" title="Versão ativa do ZGestor">
-            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> ${window.ZGESTOR_VERSION || 'v1.5.17'}
+            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> ${window.ZGESTOR_VERSION || 'v1.5.18'}
           </span>
         </div>
 
@@ -1772,6 +1774,21 @@ window.ZGestorApp = {
     this.renderContentOnly();
   },
 
+  toggleDashboardMinhasObrigacoes() {
+    this.state.dashboardSomenteMinhas = !Boolean(this.state.dashboardSomenteMinhas);
+    this.renderContentOnly();
+  },
+
+  toggleMinhasObrigacoesTarefas() {
+    this.state.filtroTarefaCarteira = this.state.filtroTarefaCarteira === 'MINHA_CARTEIRA' ? 'TODOS' : 'MINHA_CARTEIRA';
+    this.renderContentOnly();
+  },
+
+  selecionarDiaCalendario(dataStr) {
+    this.state.calendarioDiaSelecionado = this.state.calendarioDiaSelecionado === dataStr ? null : dataStr;
+    this.renderContentOnly();
+  },
+
   onDragStartTarefa(event, tarefaId) {
     this.state.draggedTarefaId = tarefaId;
     if (event && event.dataTransfer) {
@@ -1845,7 +1862,7 @@ window.ZGestorApp = {
       lista = lista.filter(t => {
         const resp = db.obterResponsavelCarteiraEmpresa(t.empresa_id, t.departamento);
         if (fCarteira === 'MINHA_CARTEIRA') {
-          return Boolean(userAtual && ((resp && resp.id === userAtual.id) || t.responsavel_id === userAtual.id));
+          return db.tarefaPertenceAoUsuario(t, userAtual);
         }
         if (fCarteira === 'SEM_CARTEIRA') {
           return !resp;
@@ -4821,13 +4838,23 @@ window.ZGestorApp = {
 
     const listaEl = document.getElementById('carteiras-empresas-lista');
     if (!listaEl) return;
+    const colabs = (db.data.profiles || []).filter(p => p.ativo && p.cargo !== 'CLIENTE');
     const empresasAtivas = (db.data.empresas || [])
       .filter(e => e.status === 'ATIVA' || e.status === 'EM_ONBOARDING')
       .sort((a, b) => String(V.codLimpo(a.codigo_interno) || '').localeCompare(String(V.codLimpo(b.codigo_interno) || ''), 'pt-BR', { numeric: true }) || (a.nome_fantasia || '').localeCompare(b.nome_fantasia || ''));
     const q = (st.busca || '').toLowerCase().trim();
-    const filtradas = q
-      ? empresasAtivas.filter(e => `${e.codigo_interno || ''} ${e.nome_fantasia || ''} ${e.razao_social || ''} ${e.cnpj || ''}`.toLowerCase().includes(q))
-      : empresasAtivas;
+    const fResp = st.filtroResp || 'TODOS';
+    const filtradas = empresasAtivas.filter(e => {
+      if (q && !`${e.codigo_interno || ''} ${e.nome_fantasia || ''} ${e.razao_social || ''} ${e.cnpj || ''}`.toLowerCase().includes(q)) {
+        return false;
+      }
+      if (fResp !== 'TODOS') {
+        const resp = db.obterResponsavelCarteiraEmpresa(e.id, st.departamento);
+        if (fResp === 'SEM_CARTEIRA') return !resp;
+        return Boolean(resp && resp.id === fResp);
+      }
+      return true;
+    });
     const selSet = new Set(st.empresaIds || []);
 
     listaEl.innerHTML = filtradas.length === 0
@@ -4836,21 +4863,33 @@ window.ZGestorApp = {
           const checked = selSet.has(e.id);
           const cod = V.codLimpo(e.codigo_interno);
           const respAtual = db.obterResponsavelCarteiraEmpresa(e.id, st.departamento);
+          const respId = respAtual ? respAtual.id : '';
           return `
-            <label class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border cursor-pointer transition ${checked ? 'bg-indigo-50 border-indigo-300 text-indigo-950' : 'bg-white border-slate-200 hover:bg-slate-50 text-slate-700'}">
-              <span class="flex items-center gap-2 min-w-0">
-                <input type="checkbox" ${checked ? 'checked' : ''} onchange="ZGestorApp.toggleEmpresaCarteiraModal('${e.id}', this.checked)" class="rounded border-slate-300 text-indigo-600" />
+            <div class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border transition ${checked ? 'bg-indigo-50 border-indigo-300 text-indigo-950' : 'bg-white border-slate-200 hover:bg-slate-50 text-slate-700'}">
+              <label class="flex items-center gap-2 min-w-0 flex-1 cursor-pointer">
+                <input type="checkbox" ${checked ? 'checked' : ''} onchange="ZGestorApp.toggleEmpresaCarteiraModal('${e.id}', this.checked)" class="rounded border-slate-300 text-indigo-600 shrink-0" />
                 <span class="truncate font-semibold">${cod ? `<span class="font-mono text-[10px] px-1 py-0.5 rounded bg-slate-100 text-slate-700 mr-1">${V.escapeHtml(cod)}</span>` : ''}${V.escapeHtml(e.nome_fantasia || e.razao_social)}</span>
-              </span>
-              <span class="text-[10px] font-bold px-2 py-0.5 rounded shrink-0 ${respAtual ? 'bg-indigo-100 text-indigo-800' : 'bg-slate-100 text-slate-500'}">
-                ${respAtual ? V.escapeHtml(respAtual.nome) : 'Sem carteira'}
-              </span>
-            </label>
+              </label>
+              <select
+                onchange="ZGestorApp.alterarCarteiraIndividualModal('${e.id}', this.value)"
+                class="w-44 shrink-0 rounded-lg border px-2 py-1 text-[11px] font-bold cursor-pointer ${respId ? 'bg-indigo-50 border-indigo-300 text-indigo-900' : 'bg-slate-50 border-slate-300 text-slate-600'}">
+                <option value="">Sem carteira</option>
+                ${colabs.map(p => `<option value="${p.id}" ${respId === p.id ? 'selected' : ''}>${V.escapeHtml(p.nome)}</option>`).join('')}
+              </select>
+            </div>
           `;
         }).join('');
 
     const countEl = document.getElementById('carteiras-sel-count');
-    if (countEl) countEl.textContent = `${selSet.size} empresa(s) selecionada(s)`;
+    if (countEl) countEl.textContent = `${selSet.size} selecionada(s) • ${filtradas.length} exibida(s)`;
+  },
+
+  alterarCarteiraIndividualModal(empresaId, responsavelId) {
+    const st = this._carteirasModalState;
+    if (!st) return;
+    window.zgestorDB.definirCarteiraSetorEmLote([empresaId], st.departamento, responsavelId || '');
+    this._atualizarListaGerenciarCarteiras();
+    this.renderContentOnly();
   },
 
   toggleEmpresaCarteiraModal(empresaId, marcada) {
@@ -4942,6 +4981,16 @@ window.ZGestorApp = {
               oninput="ZGestorApp._carteirasModalState.busca = this.value; ZGestorApp._atualizarListaGerenciarCarteiras();"
               class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs focus:outline-none focus:border-indigo-500"
             />
+            <div class="flex flex-wrap items-center gap-2">
+              <select
+                onchange="ZGestorApp._carteirasModalState.filtroResp = this.value; ZGestorApp._atualizarListaGerenciarCarteiras();"
+                class="rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700">
+                <option value="TODOS">Mostrar: Todas as empresas</option>
+                <option value="SEM_CARTEIRA">Mostrar: Somente sem carteira</option>
+                ${colabs.map(p => `<option value="${p.id}">Mostrar: Carteira de ${V.escapeHtml(p.nome)}</option>`).join('')}
+              </select>
+              <span class="text-[11px] text-slate-500">Você pode mudar direto na linha da empresa ou marcar várias para aplicar em lote.</span>
+            </div>
             <div id="carteiras-empresas-lista" class="max-h-64 overflow-y-auto space-y-1 pr-1 border border-slate-200 rounded-xl p-2 bg-slate-50"></div>
           </div>
 
@@ -5835,7 +5884,7 @@ window.ZGestorApp = {
 
   async importarPDFCadastro(modulo) {
     try {
-      const { abrirImportacao } = await import('./lib/importarDocumento.mjs?v=1.5.17');
+      const { abrirImportacao } = await import('./lib/importarDocumento.mjs?v=1.5.18');
       abrirImportacao(modulo);
     } catch (err) {
       this.showToast('Não foi possível abrir o leitor de PDFs. Recarregue a página e tente novamente.', 'error');
