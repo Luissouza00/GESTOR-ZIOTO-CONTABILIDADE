@@ -657,7 +657,7 @@ window.ZGestorViews = {
                               </span>
                             ` : ''}
                           </div>
-                          <div class="text-[11px] text-slate-500">Resp: ${t.responsavel_nome || '—'}</div>
+                          <div class="text-[11px] text-slate-500">Resp: ${this.escapeHtml((db.obterResponsavelCarteiraEmpresa(t.empresa_id, t.departamento)?.nome) || t.responsavel_nome || '—')}</div>
                         </td>
                         <td class="py-2.5 px-2 font-bold ${vencida ? 'text-rose-600' : 'text-slate-700'}">
                           ${this.formatDate(t.prazo_entrega)}
@@ -2243,7 +2243,7 @@ window.ZGestorViews = {
                     <span class="text-slate-500 flex items-center gap-1.5 font-mono text-[11px]">
                       <span>👤</span> Responsável
                     </span>
-                    <span class="font-semibold text-slate-800">${sidePeekTarefa.responsavel_nome || 'Não atribuído'}</span>
+                    <span class="font-semibold text-slate-800">${this.escapeHtml((db.obterResponsavelCarteiraEmpresa(sidePeekTarefa.empresa_id, sidePeekTarefa.departamento)?.nome) || sidePeekTarefa.responsavel_nome || 'Não atribuído')}</span>
                   </div>
                   ${db.ehOperadorInterno && db.ehOperadorInterno() ? `
                     <div class="flex items-center justify-between pt-1.5 border-t border-slate-200/80">
@@ -6088,7 +6088,7 @@ window.ZGestorViews = {
           <div class="zg-auth-footer mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-400">
             <span>ZGestor Enterprise PWA</span>
             <span class="zg-auth-version inline-flex items-center gap-1 font-mono font-semibold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
-              <span class="zg-auth-dot w-1.5 h-1.5 rounded-full bg-emerald-500" style="width:6px;height:6px;"></span> ${window.ZGESTOR_VERSION || 'v1.5.19'}
+              <span class="zg-auth-dot w-1.5 h-1.5 rounded-full bg-emerald-500" style="width:6px;height:6px;"></span> ${window.ZGESTOR_VERSION || 'v1.5.20'}
             </span>
           </div>
         </div>
