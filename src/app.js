@@ -1128,7 +1128,7 @@ window.ZGestorApp = {
     const toggleBtnEl = document.getElementById('sidebar-toggle-btn');
     const versionEl = document.getElementById('sidebar-system-version');
     const versionCollapsedEl = document.getElementById('sidebar-collapsed-version');
-    const versaoAtual = window.ZGESTOR_VERSION || 'v1.5.18';
+    const versaoAtual = window.ZGESTOR_VERSION || 'v1.5.19';
 
     if (versionEl) versionEl.textContent = versaoAtual;
     if (versionCollapsedEl) {
@@ -1593,7 +1593,7 @@ window.ZGestorApp = {
             <span>${this.state.temaEscuro ? '☀️ Modo Claro' : '🌙 Modo Escuro'}</span>
           </button>
           <span class="hidden lg:inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-100 text-slate-600 border border-slate-200 font-mono font-bold text-[10.5px]" title="Versão ativa do ZGestor">
-            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> ${window.ZGESTOR_VERSION || 'v1.5.18'}
+            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> ${window.ZGESTOR_VERSION || 'v1.5.19'}
           </span>
         </div>
 
@@ -4844,8 +4844,12 @@ window.ZGestorApp = {
       .sort((a, b) => String(V.codLimpo(a.codigo_interno) || '').localeCompare(String(V.codLimpo(b.codigo_interno) || ''), 'pt-BR', { numeric: true }) || (a.nome_fantasia || '').localeCompare(b.nome_fantasia || ''));
     const q = (st.busca || '').toLowerCase().trim();
     const fResp = st.filtroResp || 'TODOS';
+    const fReg = st.filtroRegime || 'TODOS';
     const filtradas = empresasAtivas.filter(e => {
       if (q && !`${e.codigo_interno || ''} ${e.nome_fantasia || ''} ${e.razao_social || ''} ${e.cnpj || ''}`.toLowerCase().includes(q)) {
+        return false;
+      }
+      if (fReg !== 'TODOS' && (e.regime_tributario || '') !== fReg) {
         return false;
       }
       if (fResp !== 'TODOS') {
@@ -4855,6 +4859,7 @@ window.ZGestorApp = {
       }
       return true;
     });
+    st._ultimasFiltradasIds = filtradas.map(e => e.id);
     const selSet = new Set(st.empresaIds || []);
 
     listaEl.innerHTML = filtradas.length === 0
@@ -4869,6 +4874,7 @@ window.ZGestorApp = {
               <label class="flex items-center gap-2 min-w-0 flex-1 cursor-pointer">
                 <input type="checkbox" ${checked ? 'checked' : ''} onchange="ZGestorApp.toggleEmpresaCarteiraModal('${e.id}', this.checked)" class="rounded border-slate-300 text-indigo-600 shrink-0" />
                 <span class="truncate font-semibold">${cod ? `<span class="font-mono text-[10px] px-1 py-0.5 rounded bg-slate-100 text-slate-700 mr-1">${V.escapeHtml(cod)}</span>` : ''}${V.escapeHtml(e.nome_fantasia || e.razao_social)}</span>
+                <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 shrink-0 hidden sm:inline">${V.escapeHtml(e.regime_tributario || '')}</span>
               </label>
               <select
                 onchange="ZGestorApp.alterarCarteiraIndividualModal('${e.id}', this.value)"
@@ -4929,8 +4935,14 @@ window.ZGestorApp = {
     this._carteirasModalState = {
       departamento: deptPadrao,
       busca: '',
+      filtroResp: 'TODOS',
+      filtroRegime: 'TODOS',
       empresaIds: []
     };
+
+    const todosRegimes = (window.ZGESTOR_MODELS && window.ZGESTOR_MODELS.regimesTributarios) || [
+      'Simples Nacional', 'Lucro Presumido', 'Lucro Real', 'MEI', 'Pessoa Física (Doméstica)', 'Imune/Isenta'
+    ];
 
     const colabs = (db.data.profiles || []).filter(p => p.ativo && p.cargo !== 'CLIENTE');
     const depts = [
@@ -4973,7 +4985,11 @@ window.ZGestorApp = {
           <div class="space-y-2 text-xs">
             <div class="flex items-center justify-between gap-2">
               <span id="carteiras-sel-count" class="font-bold text-indigo-700">0 empresa(s) selecionada(s)</span>
-              <button type="button" onclick="ZGestorApp._carteirasModalState.empresaIds = []; ZGestorApp._atualizarListaGerenciarCarteiras();" class="text-[11px] font-semibold text-slate-500 hover:underline cursor-pointer">Limpar seleção</button>
+              <div class="flex items-center gap-2 text-[11px]">
+                <button type="button" onclick="ZGestorApp._carteirasModalState.empresaIds = [...new Set([...(ZGestorApp._carteirasModalState.empresaIds || []), ...(ZGestorApp._carteirasModalState._ultimasFiltradasIds || [])])]; ZGestorApp._atualizarListaGerenciarCarteiras();" class="font-bold text-indigo-600 hover:underline cursor-pointer">Selecionar exibidas</button>
+                <span class="text-slate-300">|</span>
+                <button type="button" onclick="ZGestorApp._carteirasModalState.empresaIds = []; ZGestorApp._atualizarListaGerenciarCarteiras();" class="font-semibold text-slate-500 hover:underline cursor-pointer">Limpar seleção</button>
+              </div>
             </div>
             <input
               type="text"
@@ -4989,7 +5005,12 @@ window.ZGestorApp = {
                 <option value="SEM_CARTEIRA">Mostrar: Somente sem carteira</option>
                 ${colabs.map(p => `<option value="${p.id}">Mostrar: Carteira de ${V.escapeHtml(p.nome)}</option>`).join('')}
               </select>
-              <span class="text-[11px] text-slate-500">Você pode mudar direto na linha da empresa ou marcar várias para aplicar em lote.</span>
+              <select
+                onchange="ZGestorApp._carteirasModalState.filtroRegime = this.value; ZGestorApp._atualizarListaGerenciarCarteiras();"
+                class="rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700">
+                <option value="TODOS">Tributação: Todos os Regimes</option>
+                ${todosRegimes.map(r => `<option value="${V.escapeHtml(r)}">${V.escapeHtml(r)}</option>`).join('')}
+              </select>
             </div>
             <div id="carteiras-empresas-lista" class="max-h-64 overflow-y-auto space-y-1 pr-1 border border-slate-200 rounded-xl p-2 bg-slate-50"></div>
           </div>
@@ -5884,7 +5905,7 @@ window.ZGestorApp = {
 
   async importarPDFCadastro(modulo) {
     try {
-      const { abrirImportacao } = await import('./lib/importarDocumento.mjs?v=1.5.18');
+      const { abrirImportacao } = await import('./lib/importarDocumento.mjs?v=1.5.19');
       abrirImportacao(modulo);
     } catch (err) {
       this.showToast('Não foi possível abrir o leitor de PDFs. Recarregue a página e tente novamente.', 'error');
