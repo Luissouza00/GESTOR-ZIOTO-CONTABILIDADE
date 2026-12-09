@@ -235,3 +235,23 @@ test('DAS Simples Nacional com dia 20 em domingo prorroga para o proximo dia uti
   // 20/12/2026 e domingo -> prorroga para segunda-feira 21/12/2026
   assert.equal(guia.data_vencimento, '2026-12-21');
 });
+
+test('concluir PGDAS pelo Side Peek ou edicao gera guia DAS no Controle de Guias', () => {
+  const db = createDbFixture();
+  db.data.guias_impostos = [];
+  db.data.tarefas = [{
+    id: 'tar-pgdas-sp',
+    empresa_id: 'emp-1',
+    competencia: '11/2026',
+    departamento: 'FISCAL',
+    titulo: 'Transmissão PGDAS-D / Guia DAS (Simples Nacional)',
+    prazo_entrega: '2026-12-21',
+    status: 'NAO_INICIADA'
+  }];
+
+  db.atualizarStatusObservacaoTarefa('tar-pgdas-sp', 'ENTREGUE', 'INTEGRACAO FEITA', '2026-12-09');
+  const guias = db.getGuiasParaEntregaNaCompetencia('11/2026');
+  assert.equal(guias.length, 1);
+  assert.equal(guias[0].tipo_guia, 'DAS - Simples Nacional');
+  assert.equal(guias[0].data_vencimento, '2026-12-21');
+});

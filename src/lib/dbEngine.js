@@ -3134,9 +3134,18 @@
       }
       this._registrarAlteracaoStatusTarefa(t, user, dataEvento, acao, t.motivo_pendencia || t.protocolo_observacao || '');
 
-      // Integração automática com Controle de Guias e Protocolos:
-      // Se PGDAS-D, ICMS, PIS/COFINS ou IRPJ/CSLL foi concluída COM MOVIMENTO (ENTREGUE_NORMAL), garante a guia pronta para envio/impressão.
-      // Se foi concluída SEM MOVIMENTO, remove eventual guia pendente não enviada.
+      this._sincronizarGuiaAutomaticaPorTarefa(t, acao);
+
+      this.sincronizarSolicitacaoPortalComTarefa(t);
+      if (!opcoes.skipSave) {
+        this.saveLocalData();
+        this.registrarLog('ETAPA_TAREFA', 'Tarefas', `Etapa "${t.titulo}" marcada como ${acao}${t.motivo_pendencia ? ' — Motivo: ' + t.motivo_pendencia : ''} (${t.competencia}).`);
+      }
+      return t;
+    }
+
+    _sincronizarGuiaAutomaticaPorTarefa(t, acao) {
+      if (!t || (acao !== 'ENTREGUE_NORMAL' && acao !== 'SEM_MOVIMENTO')) return;
       const empTarefa = this.obterEmpresaSegura(t.empresa_id, t);
       const tipoApur = this.identificarTipoApuracaoFiscal(t, empTarefa);
       const tituloLower = (t.titulo || '').toLowerCase();
@@ -3201,13 +3210,6 @@
           this._removerGuiasPendentesPorFiltro(g => g.empresa_id === t.empresa_id && g.competencia === t.competencia && String(g.tipo_guia || '').toLowerCase().includes('doméstic'));
         }
       }
-
-      this.sincronizarSolicitacaoPortalComTarefa(t);
-      if (!opcoes.skipSave) {
-        this.saveLocalData();
-        this.registrarLog('ETAPA_TAREFA', 'Tarefas', `Etapa "${t.titulo}" marcada como ${acao}${t.motivo_pendencia ? ' — Motivo: ' + t.motivo_pendencia : ''} (${t.competencia}).`);
-      }
-      return t;
     }
 
     atualizarTarefasEmLote(tarefaIds = [], acao = 'PENDENTE', motivoOuObs = null, dataEvento = null) {
@@ -3362,6 +3364,12 @@
             statusCalculado,
             dadosTarefa.protocolo_observacao || ''
           );
+          if (statusCalculado === 'ENTREGUE_NO_PRAZO' || statusCalculado === 'ENTREGUE_COM_ATRASO') {
+            this._sincronizarGuiaAutomaticaPorTarefa(
+              this.data.tarefas[idx],
+              this.data.tarefas[idx].modalidade_entrega === 'SEM_MOVIMENTO' ? 'SEM_MOVIMENTO' : 'ENTREGUE_NORMAL'
+            );
+          }
           this.sincronizarSolicitacaoPortalComTarefa(this.data.tarefas[idx]);
           this.saveLocalData();
           this.registrarLog('ATUALIZACAO_TAREFA', 'Tarefas', `Tarefa "${dadosTarefa.titulo}" atualizada (${statusCalculado}) — Obs: ${dadosTarefa.protocolo_observacao || '—'}.`);
@@ -3462,6 +3470,12 @@
         tarefa.status,
         tarefa.motivo_pendencia || tarefa.protocolo_observacao || ''
       );
+      if (opcaoStatus === 'CONFERIDO' || opcaoStatus === 'ENTREGUE' || opcaoStatus === 'ENTREGUE_NO_PRAZO' || opcaoStatus === 'ENTREGUE_COM_ATRASO') {
+        this._sincronizarGuiaAutomaticaPorTarefa(
+          tarefa,
+          tarefa.modalidade_entrega === 'SEM_MOVIMENTO' ? 'SEM_MOVIMENTO' : 'ENTREGUE_NORMAL'
+        );
+      }
 
       this.sincronizarSolicitacaoPortalComTarefa(tarefa);
       this.saveLocalData();
@@ -4347,12 +4361,9 @@
         t => t.competencia === competencia && t.data_entrega && t.modalidade_entrega !== 'SEM_MOVIMENTO'
       );
       tarefasComMov.forEach(t => {
-        const tit = (t.titulo || '').toLowerCase();
-        if (tit.includes('pgdas') || tit.includes('guia das')) {
-          const antes = this.data.guias_impostos.length;
-          this._garantirGuiaPorConclusaoTarefa(t, 'DAS - Simples Nacional', 20, false);
-          if (this.data.guias_impostos.length > antes) criadas++;
-        }
+        const antes = this.data.guias_impostos.length;
+        this._sincronizarGuiaAutomaticaPorTarefa(t, 'ENTREGUE_NORMAL');
+        if (this.data.guias_impostos.length > antes) criadas++;
       });
       if (criadas > 0) this.saveLocalData();
       return criadas;
