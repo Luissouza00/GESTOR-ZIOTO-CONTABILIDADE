@@ -975,6 +975,19 @@ window.ZGestorViews = {
           );
         });
       }
+      listaGuiasImpostos.sort((a, b) => {
+        const empA = this.obterEmp(db, a.empresa_id, a);
+        const empB = this.obterEmp(db, b.empresa_id, b);
+        const nomeA = String(this.nomeEmp(empA, { fallbackObj: a }) || '');
+        const nomeB = String(this.nomeEmp(empB, { fallbackObj: b }) || '');
+        const cmpNome = nomeA.localeCompare(nomeB, 'pt-BR', { sensitivity: 'base' });
+        if (cmpNome !== 0) return cmpNome;
+        const cmpEmpId = String(a.empresa_id || '').localeCompare(String(b.empresa_id || ''));
+        if (cmpEmpId !== 0) return cmpEmpId;
+        const cmpVenc = String(a.data_vencimento || '').localeCompare(String(b.data_vencimento || ''));
+        if (cmpVenc !== 0) return cmpVenc;
+        return String(a.tipo_guia || '').localeCompare(String(b.tipo_guia || ''), 'pt-BR', { sensitivity: 'base' });
+      });
     }
 
     // 3. Dados para a Sub-Aba 2: Visão Geral & Controle de Fechamentos Contábeis (calculados apenas quando ativa)
@@ -6130,7 +6143,7 @@ window.ZGestorViews = {
           <div class="zg-auth-footer mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-400">
             <span>ZGestor Enterprise PWA</span>
             <span class="zg-auth-version inline-flex items-center gap-1 font-mono font-semibold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
-              <span class="zg-auth-dot w-1.5 h-1.5 rounded-full bg-emerald-500" style="width:6px;height:6px;"></span> ${window.ZGESTOR_VERSION || 'v1.5.22'}
+              <span class="zg-auth-dot w-1.5 h-1.5 rounded-full bg-emerald-500" style="width:6px;height:6px;"></span> ${window.ZGESTOR_VERSION || 'v1.5.23'}
             </span>
           </div>
         </div>

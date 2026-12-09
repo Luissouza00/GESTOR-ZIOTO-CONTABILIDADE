@@ -3254,9 +3254,12 @@
       const existente = this.data.guias_impostos.find(
         g => g.empresa_id === tarefa.empresa_id && g.competencia === tarefa.competencia && g.tipo_guia === tipoGuia
       );
-      const vencimento = dataVencimentoCustom || (segundoMesSubsequente
+      let vencimento = dataVencimentoCustom || (segundoMesSubsequente
         ? this.calcularDataSegundoMesSubsequente(tarefa.competencia, dia)
         : this.calcularDataMesSubsequente(tarefa.competencia, dia));
+      if (!dataVencimentoCustom && /\bdas\b/i.test(String(tipoGuia || ''))) {
+        vencimento = this.prorrogarParaProximoDiaUtil(vencimento);
+      }
 
       if (existente) {
         if (existente.status_envio === 'PENDENTE_GERACAO') {
@@ -3685,9 +3688,12 @@
                 mod.antecipar_dia_util || ehIssMod ||
                 (ehPresumidoOuReal && (ehIrpjMod || ((titModLower.includes('icms') || titModLower.includes('pis') || titModLower.includes('cofins')) && !titModLower.startsWith('transmissão efd') && !titModLower.startsWith('transmissao efd'))))
               );
+              const ehDasMod = titModLower.includes('pgdas') || titModLower.includes('guia das') || titModLower.includes('simei');
               const diaPrazoEfetivo = ehIssMod ? this.obterDiaVencimentoIssEmpresa(emp) : mod.dia_prazo_padrao;
               const prazoBruto = this.calcularDataMesSubsequente(competencia, diaPrazoEfetivo);
-              const prazoData = deveAntecipar ? this.anteciparParaDiaUtil(prazoBruto, ehIrpjMod) : prazoBruto;
+              const prazoData = deveAntecipar
+                ? this.anteciparParaDiaUtil(prazoBruto, ehIrpjMod)
+                : (ehDasMod ? this.prorrogarParaProximoDiaUtil(prazoBruto) : prazoBruto);
               const respCarteira = this.obterResponsavelCarteiraEmpresa(emp.id, mod.departamento);
               const colabSetor = respCarteira || this.data.profiles.find(p => p.departamento === mod.departamento && p.ativo);
 
@@ -3741,6 +3747,9 @@
       const compEntrega = `${sub.mesFormatado}/${sub.ano}`;
 
       return this.data.guias_impostos.filter(g => {
+        if (g && g.data_vencimento && /\bdas\b/i.test(String(g.tipo_guia || '')) && !this.ehDiaUtilBrasil(g.data_vencimento, false)) {
+          g.data_vencimento = this.prorrogarParaProximoDiaUtil(g.data_vencimento);
+        }
         if (g.data_vencimento && g.data_vencimento.startsWith(prefixoEntrega)) return true;
         if (g.competencia_entrega === compEntrega) return true;
         if (!g.data_vencimento && g.competencia === competencia) return true;
