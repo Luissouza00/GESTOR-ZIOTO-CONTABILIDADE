@@ -787,6 +787,7 @@ window.ZGestorViews = {
     const fDept = appState.filtroTarefaDept || 'TODOS';
     const fModalidade = appState.filtroTarefaModalidade || 'TODOS';
     const fObrigacao = appState.filtroTarefaObrigacao || 'TODOS';
+    const fObrigacoes = Array.isArray(appState.filtroTarefaObrigacoes) ? appState.filtroTarefaObrigacoes : [];
     const fStatus = appState.filtroTarefaStatus || 'TODOS';
     const fTransmissao = appState.filtroTarefaTransmissao || 'TODAS';
     const fCarteira = appState.filtroTarefaCarteira || 'TODOS';
@@ -815,7 +816,12 @@ window.ZGestorViews = {
 
     if (fCliente !== 'TODOS') lista = lista.filter(t => t.empresa_id === fCliente);
     if (fModalidade !== 'TODOS') lista = lista.filter(t => t.tipo === fModalidade);
-    if (fObrigacao !== 'TODOS') lista = lista.filter(t => (t.titulo || '') === fObrigacao);
+    if (fObrigacoes.length > 0) {
+      const obSet = new Set(fObrigacoes);
+      lista = lista.filter(t => obSet.has(t.titulo || ''));
+    } else if (fObrigacao !== 'TODOS') {
+      lista = lista.filter(t => (t.titulo || '') === fObrigacao);
+    }
     if (fTransmissao === 'TRANSMISSOES') lista = lista.filter(t => db.ehTarefaTransmissaoObrigacao(t));
     else if (fTransmissao === 'OUTRAS') lista = lista.filter(t => !db.ehTarefaTransmissaoObrigacao(t));
     if (fCarteira !== 'TODOS') {
@@ -1472,11 +1478,10 @@ window.ZGestorViews = {
                 </div>
               </div>
 
-              <select
-                onchange="ZGestorApp.setFiltro('filtroTarefaObrigacao', this.value)"
-                class="rounded-xl bg-white border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-800 max-w-[280px]">
-                <option value="TODOS" ${fObrigacao === 'TODOS' ? 'selected' : ''}>Todas as Obrigações / Etapas</option>
+              <div class="relative" id="wrapper-filtro-obrigacao">
                 ${(() => {
+                  const selObrSet = new Set(fObrigacoes);
+                  const qtdSelObr = selObrSet.size;
                   const setoresOrdem = [
                     { key: 'FISCAL', label: '📂 Fiscal' },
                     { key: 'CONTABIL', label: '📘 Contábil' },
@@ -1500,18 +1505,55 @@ window.ZGestorViews = {
                     ...setoresOrdem,
                     ...chavesExtras.map(k => ({ key: k, label: `📁 ${k}` }))
                   ];
-                  return grupos.map(g => {
-                    const titulosSet = porSetor.get(g.key);
-                    if (!titulosSet || titulosSet.size === 0) return '';
-                    const titulosOrd = Array.from(titulosSet).sort((a, b) => a.localeCompare(b, 'pt-BR', { sensitivity: 'base' }));
-                    return `
-                      <optgroup label="${this.escapeHtml(g.label)}">
-                        ${titulosOrd.map(tit => `<option value="${this.escapeHtml(tit)}" ${fObrigacao === tit ? 'selected' : ''}>${this.escapeHtml(tit)}</option>`).join('')}
-                      </optgroup>
-                    `;
-                  }).join('');
+                  const rotuloBtn = qtdSelObr === 0
+                    ? 'Todas as Obrigações / Etapas'
+                    : (qtdSelObr === 1 ? fObrigacoes[0] : `${qtdSelObr} obrigações selecionadas`);
+                  return `
+                    <button
+                      type="button"
+                      onclick="ZGestorApp.toggleDropdownObrigacoes()"
+                      class="rounded-xl border px-3 py-1.5 text-xs font-semibold flex items-center justify-between gap-2 max-w-[290px] cursor-pointer transition ${qtdSelObr > 0 ? 'bg-indigo-50 border-indigo-400 text-indigo-900' : 'bg-white border-slate-300 text-slate-800 hover:bg-slate-50'}">
+                      <span class="truncate">${this.escapeHtml(rotuloBtn)}</span>
+                      <span class="text-[10px] text-slate-500 shrink-0">▾</span>
+                    </button>
+                    <div
+                      id="dropdown-menu-obrigacoes"
+                      class="${appState.dropdownObrigacoesAberto ? '' : 'hidden'} absolute z-50 left-0 mt-1 w-80 sm:w-96 max-h-80 overflow-y-auto rounded-xl bg-white border border-slate-200 shadow-xl p-2 text-xs space-y-2">
+                      <div class="flex items-center justify-between px-2 py-1 border-b border-slate-200">
+                        <span class="font-bold text-slate-700">${qtdSelObr > 0 ? `${qtdSelObr} selecionada(s)` : 'Selecione uma ou mais obrigações'}</span>
+                        ${qtdSelObr > 0 ? `
+                          <button type="button" onclick="ZGestorApp.limparFiltroObrigacoesMulti()" class="text-[11px] font-bold text-rose-600 hover:underline cursor-pointer">Limpar (Todas)</button>
+                        ` : ''}
+                      </div>
+                      ${grupos.map(g => {
+                        const titulosSet = porSetor.get(g.key);
+                        if (!titulosSet || titulosSet.size === 0) return '';
+                        const titulosOrd = Array.from(titulosSet).sort((a, b) => a.localeCompare(b, 'pt-BR', { sensitivity: 'base' }));
+                        return `
+                          <div class="space-y-0.5">
+                            <div class="px-2 py-1 text-[10px] font-extrabold uppercase tracking-wider text-slate-500 bg-slate-50 rounded-lg">${this.escapeHtml(g.label)}</div>
+                            ${titulosOrd.map(tit => {
+                              const checked = selObrSet.has(tit);
+                              return `
+                                <label class="flex items-start gap-2 px-2 py-1.5 rounded-lg cursor-pointer transition ${checked ? 'bg-indigo-50 text-indigo-950 font-bold' : 'hover:bg-slate-50 text-slate-700'}">
+                                  <input
+                                    type="checkbox"
+                                    ${checked ? 'checked' : ''}
+                                    onchange="ZGestorApp.toggleFiltroObrigacaoMulti(this.getAttribute('data-tit'), this.checked)"
+                                    data-tit="${this.escapeHtml(tit)}"
+                                    class="mt-0.5 rounded border-slate-300 text-indigo-600 shrink-0"
+                                  />
+                                  <span class="leading-snug">${this.escapeHtml(tit)}</span>
+                                </label>
+                              `;
+                            }).join('')}
+                          </div>
+                        `;
+                      }).join('')}
+                    </div>
+                  `;
                 })()}
-              </select>
+              </div>
 
               <select
                 onchange="ZGestorApp.setFiltro('filtroTarefaModalidade', this.value)"
@@ -6088,7 +6130,7 @@ window.ZGestorViews = {
           <div class="zg-auth-footer mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-400">
             <span>ZGestor Enterprise PWA</span>
             <span class="zg-auth-version inline-flex items-center gap-1 font-mono font-semibold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
-              <span class="zg-auth-dot w-1.5 h-1.5 rounded-full bg-emerald-500" style="width:6px;height:6px;"></span> ${window.ZGESTOR_VERSION || 'v1.5.20'}
+              <span class="zg-auth-dot w-1.5 h-1.5 rounded-full bg-emerald-500" style="width:6px;height:6px;"></span> ${window.ZGESTOR_VERSION || 'v1.5.21'}
             </span>
           </div>
         </div>
