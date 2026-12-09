@@ -930,6 +930,9 @@ window.ZGestorViews = {
     }
 
     // 2. Filtra Guias de Impostos (somente executa filtros pesados quando na sub-aba guias_impostos)
+    if (subTab === 'guias_impostos') {
+      db.gerarGuiasImpostosCompetencia(comp);
+    }
     const ehGuiaDigital = (g) => Boolean(g.arquivada_digital || ['WhatsApp', 'E-mail'].includes(g.canal_envio) || ['ENVIADA_WHATSAPP', 'ENVIADA_EMAIL', 'ENVIADA_CLIENTE', 'VISUALIZADA_CLIENTE'].includes(g.status_envio));
     const todasGuiasComp = db.getGuiasParaEntregaNaCompetencia(comp) || [];
     let listaGuiasImpostos = subTab === 'guias_impostos' ? [...todasGuiasComp] : [];
@@ -6143,7 +6146,7 @@ window.ZGestorViews = {
           <div class="zg-auth-footer mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-400">
             <span>ZGestor Enterprise PWA</span>
             <span class="zg-auth-version inline-flex items-center gap-1 font-mono font-semibold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
-              <span class="zg-auth-dot w-1.5 h-1.5 rounded-full bg-emerald-500" style="width:6px;height:6px;"></span> ${window.ZGESTOR_VERSION || 'v1.5.23'}
+              <span class="zg-auth-dot w-1.5 h-1.5 rounded-full bg-emerald-500" style="width:6px;height:6px;"></span> ${window.ZGESTOR_VERSION || 'v1.5.24'}
             </span>
           </div>
         </div>
