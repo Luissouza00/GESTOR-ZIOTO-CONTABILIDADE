@@ -220,3 +220,18 @@ test('gerarHonorariosDecimoTerceiro usa valor do mensal da competencia quando ca
   assert.equal(res.criadas1, 1);
   assert.equal(db.data.honorarios[0].parcela_decimo.valor, 600);
 });
+
+test('DAS Simples Nacional com dia 20 em domingo prorroga para o proximo dia util', () => {
+  const db = createDbFixture();
+  db.data.guias_impostos = [];
+  const tarefaPgdas = {
+    id: 'tar-pgdas-nov-2026',
+    empresa_id: 'emp-1',
+    competencia: '11/2026',
+    departamento: 'FISCAL',
+    titulo: '2. Apuração e Transmissão PGDAS-D / Guia DAS (Simples Nacional)'
+  };
+  const guia = db._garantirGuiaPorConclusaoTarefa(tarefaPgdas, 'DAS - Simples Nacional', 20, false);
+  // 20/12/2026 e domingo -> prorroga para segunda-feira 21/12/2026
+  assert.equal(guia.data_vencimento, '2026-12-21');
+});
