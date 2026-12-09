@@ -1175,6 +1175,90 @@ window.ZGestorViews = {
 
     const colapsados = appState.notionGruposColapsados || {};
 
+    // Índice O(1) da tarefa de Cobrança de Documentos (XMLs / Notas) para exibição rápida na apuração do Simples (PGDAS)
+    const ehTarefaCobrancaDocsXml = (tarefa) => {
+      if (!tarefa || !tarefa.titulo) return false;
+      const tit = String(tarefa.titulo).toLowerCase();
+      return tit.includes('cobrança de documentos') || tit.includes('cobranca de documentos') || tit.includes('xmls / notas');
+    };
+    const ehTarefaPgdasSimples = (tarefa) => {
+      if (!tarefa || !tarefa.titulo) return false;
+      const tit = String(tarefa.titulo).toLowerCase();
+      return tit.includes('pgdas') || (tit.includes('guia das') && tit.includes('simples'));
+    };
+    const mapaTarefasCobrancaDocsComp = new Map();
+    for (let i = 0; i < todasComp.length; i++) {
+      const td = todasComp[i];
+      if (td && td.empresa_id && ehTarefaCobrancaDocsXml(td)) {
+        mapaTarefasCobrancaDocsComp.set(td.empresa_id, td);
+      }
+    }
+    const obterResumoDocsParaPgdas = (tarefaPgdas) => {
+      if (!ehTarefaPgdasSimples(tarefaPgdas) || !tarefaPgdas.empresa_id) return null;
+      const tDocs = mapaTarefasCobrancaDocsComp.get(tarefaPgdas.empresa_id);
+      if (!tDocs) return null;
+      const stDocs = db.obterStatusSimplesTarefa(tDocs);
+      const semMov = stDocs === 'ENTREGUE' && tDocs.modalidade_entrega === 'SEM_MOVIMENTO';
+      if (semMov) {
+        return {
+          icone: '📄',
+          label: 'Docs XMLs: Sem Mov.',
+          detalhe: 'Cobrança de Documentos e Arquivos Fiscais (XMLs / Notas): Sem Movimento',
+          cls: 'bg-slate-100 text-slate-700 border-slate-300'
+        };
+      }
+      if (stDocs === 'ENTREGUE' || stDocs === 'CONFERIDO') {
+        return {
+          icone: '📄',
+          label: 'Docs XMLs: Concluído',
+          detalhe: 'Cobrança de Documentos e Arquivos Fiscais (XMLs / Notas): Concluído',
+          cls: 'bg-emerald-50 text-emerald-800 border-emerald-300'
+        };
+      }
+      if (stDocs === 'EM_ANDAMENTO') {
+        return {
+          icone: '📄',
+          label: 'Docs XMLs: Fazendo',
+          detalhe: 'Cobrança de Documentos e Arquivos Fiscais (XMLs / Notas): Em Andamento',
+          cls: 'bg-sky-50 text-sky-800 border-sky-300'
+        };
+      }
+      if (stDocs === 'AGUARDANDO_DOCS') {
+        return {
+          icone: '📄',
+          label: 'Docs XMLs: Aguardando Docs',
+          detalhe: 'Cobrança de Documentos e Arquivos Fiscais (XMLs / Notas): Aguardando Documentos',
+          cls: 'bg-amber-50 text-amber-800 border-amber-300'
+        };
+      }
+      if (stDocs === 'PENDENTE') {
+        return {
+          icone: '⚠',
+          label: 'Docs XMLs: Pendente',
+          detalhe: `Cobrança de Documentos e Arquivos Fiscais (XMLs / Notas): Pendente${tDocs.observacao_status ? ' — ' + tDocs.observacao_status : ''}`,
+          cls: 'bg-rose-50 text-rose-800 border-rose-300'
+        };
+      }
+      return {
+        icone: '📄',
+        label: 'Docs XMLs: Não iniciada',
+        detalhe: 'Cobrança de Documentos e Arquivos Fiscais (XMLs / Notas): Não iniciada',
+        cls: 'bg-slate-50 text-slate-600 border-slate-200'
+      };
+    };
+    const renderBadgeDocsAoLadoPgdas = (t) => {
+      const info = obterResumoDocsParaPgdas(t);
+      if (!info) return '';
+      return `
+        <span
+          title="${this.escapeHtml(info.detalhe || info.label)}"
+          class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10.5px] font-extrabold border ${info.cls}">
+          <span>${info.icone}</span>
+          <span>${this.escapeHtml(info.label)}</span>
+        </span>
+      `;
+    };
+
     return `
       <div class="space-y-4">
         <!-- Cabeçalho Limpo no Tema Padrão do ZGestor -->
@@ -1700,90 +1784,6 @@ window.ZGestorViews = {
                 const renderBadgeIcmsAoLadoDestda = (t) => {
                   if (!db.ehTarefaDestda || !db.ehTarefaDestda(t)) return '';
                   const info = db.obterResumoApuracaoIcmsParaDestda(t.empresa_id, comp, mapaTarefasIcmsComp, mapaGuiasIcmsComp);
-                  if (!info) return '';
-                  return `
-                    <span
-                      title="${this.escapeHtml(info.detalhe || info.label)}"
-                      class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10.5px] font-extrabold border ${info.cls}">
-                      <span>${info.icone}</span>
-                      <span>${this.escapeHtml(info.label)}</span>
-                    </span>
-                  `;
-                };
-
-                // Índice O(1) da tarefa de Cobrança de Documentos (XMLs / Notas) para exibição rápida na apuração do Simples (PGDAS)
-                const ehTarefaCobrancaDocsXml = (tarefa) => {
-                  if (!tarefa || !tarefa.titulo) return false;
-                  const tit = String(tarefa.titulo).toLowerCase();
-                  return tit.includes('cobrança de documentos') || tit.includes('cobranca de documentos') || tit.includes('xmls / notas');
-                };
-                const ehTarefaPgdasSimples = (tarefa) => {
-                  if (!tarefa || !tarefa.titulo) return false;
-                  const tit = String(tarefa.titulo).toLowerCase();
-                  return tit.includes('pgdas') || (tit.includes('guia das') && tit.includes('simples'));
-                };
-                const mapaTarefasCobrancaDocsComp = new Map();
-                for (let i = 0; i < todasComp.length; i++) {
-                  const td = todasComp[i];
-                  if (td && td.empresa_id && ehTarefaCobrancaDocsXml(td)) {
-                    mapaTarefasCobrancaDocsComp.set(td.empresa_id, td);
-                  }
-                }
-                const obterResumoDocsParaPgdas = (tarefaPgdas) => {
-                  if (!ehTarefaPgdasSimples(tarefaPgdas) || !tarefaPgdas.empresa_id) return null;
-                  const tDocs = mapaTarefasCobrancaDocsComp.get(tarefaPgdas.empresa_id);
-                  if (!tDocs) return null;
-                  const stDocs = db.obterStatusSimplesTarefa(tDocs);
-                  const semMov = stDocs === 'ENTREGUE' && tDocs.modalidade_entrega === 'SEM_MOVIMENTO';
-                  if (semMov) {
-                    return {
-                      icone: '📄',
-                      label: 'Docs XMLs: Sem Mov.',
-                      detalhe: 'Cobrança de Documentos e Arquivos Fiscais (XMLs / Notas): Sem Movimento',
-                      cls: 'bg-slate-100 text-slate-700 border-slate-300'
-                    };
-                  }
-                  if (stDocs === 'ENTREGUE' || stDocs === 'CONFERIDO') {
-                    return {
-                      icone: '📄',
-                      label: 'Docs XMLs: Concluído',
-                      detalhe: 'Cobrança de Documentos e Arquivos Fiscais (XMLs / Notas): Concluído',
-                      cls: 'bg-emerald-50 text-emerald-800 border-emerald-300'
-                    };
-                  }
-                  if (stDocs === 'EM_ANDAMENTO') {
-                    return {
-                      icone: '📄',
-                      label: 'Docs XMLs: Fazendo',
-                      detalhe: 'Cobrança de Documentos e Arquivos Fiscais (XMLs / Notas): Em Andamento',
-                      cls: 'bg-sky-50 text-sky-800 border-sky-300'
-                    };
-                  }
-                  if (stDocs === 'AGUARDANDO_DOCS') {
-                    return {
-                      icone: '📄',
-                      label: 'Docs XMLs: Aguardando Docs',
-                      detalhe: 'Cobrança de Documentos e Arquivos Fiscais (XMLs / Notas): Aguardando Documentos',
-                      cls: 'bg-amber-50 text-amber-800 border-amber-300'
-                    };
-                  }
-                  if (stDocs === 'PENDENTE') {
-                    return {
-                      icone: '⚠',
-                      label: 'Docs XMLs: Pendente',
-                      detalhe: `Cobrança de Documentos e Arquivos Fiscais (XMLs / Notas): Pendente${tDocs.observacao_status ? ' — ' + tDocs.observacao_status : ''}`,
-                      cls: 'bg-rose-50 text-rose-800 border-rose-300'
-                    };
-                  }
-                  return {
-                    icone: '📄',
-                    label: 'Docs XMLs: Não iniciada',
-                    detalhe: 'Cobrança de Documentos e Arquivos Fiscais (XMLs / Notas): Não iniciada',
-                    cls: 'bg-slate-50 text-slate-600 border-slate-200'
-                  };
-                };
-                const renderBadgeDocsAoLadoPgdas = (t) => {
-                  const info = obterResumoDocsParaPgdas(t);
                   if (!info) return '';
                   return `
                     <span
@@ -6237,7 +6237,7 @@ window.ZGestorViews = {
           <div class="zg-auth-footer mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-400">
             <span>ZGestor Enterprise PWA</span>
             <span class="zg-auth-version inline-flex items-center gap-1 font-mono font-semibold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
-              <span class="zg-auth-dot w-1.5 h-1.5 rounded-full bg-emerald-500" style="width:6px;height:6px;"></span> ${window.ZGESTOR_VERSION || 'v1.5.25'}
+              <span class="zg-auth-dot w-1.5 h-1.5 rounded-full bg-emerald-500" style="width:6px;height:6px;"></span> ${window.ZGESTOR_VERSION || 'v1.5.26'}
             </span>
           </div>
         </div>
