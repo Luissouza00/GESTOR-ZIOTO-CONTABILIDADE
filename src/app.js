@@ -51,6 +51,8 @@ window.ZGestorApp = {
     filtroTarefaModalidade: 'TODOS',
     filtroTarefaStatus: 'TODOS',
     filtroTarefaObrigacao: 'TODOS',
+    filtroTarefaObrigacoes: [],
+    dropdownObrigacoesAberto: false,
     filtroTarefaBusca: '',
     filtroTarefaTransmissao: 'TODAS',
     filtroTarefaCarteira: 'TODOS',
@@ -152,6 +154,11 @@ window.ZGestorApp = {
       }
       if (!ev.target.closest('#wrapper-filtro-empresa')) {
         this.fecharDropdownEmpresaFiltro();
+      }
+      if (!ev.target.closest('#wrapper-filtro-obrigacao') && this.state.dropdownObrigacoesAberto) {
+        this.state.dropdownObrigacoesAberto = false;
+        const menuOb = document.getElementById('dropdown-menu-obrigacoes');
+        if (menuOb) menuOb.classList.add('hidden');
       }
       if (!ev.target.closest('.zgestor-emp-combobox')) {
         this.fecharTodosComboboxEmpresa();
@@ -1128,7 +1135,7 @@ window.ZGestorApp = {
     const toggleBtnEl = document.getElementById('sidebar-toggle-btn');
     const versionEl = document.getElementById('sidebar-system-version');
     const versionCollapsedEl = document.getElementById('sidebar-collapsed-version');
-    const versaoAtual = window.ZGESTOR_VERSION || 'v1.5.20';
+    const versaoAtual = window.ZGESTOR_VERSION || 'v1.5.21';
 
     if (versionEl) versionEl.textContent = versaoAtual;
     if (versionCollapsedEl) {
@@ -1593,7 +1600,7 @@ window.ZGestorApp = {
             <span>${this.state.temaEscuro ? '☀️ Modo Claro' : '🌙 Modo Escuro'}</span>
           </button>
           <span class="hidden lg:inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-100 text-slate-600 border border-slate-200 font-mono font-bold text-[10.5px]" title="Versão ativa do ZGestor">
-            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> ${window.ZGESTOR_VERSION || 'v1.5.20'}
+            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> ${window.ZGESTOR_VERSION || 'v1.5.21'}
           </span>
         </div>
 
@@ -1784,6 +1791,30 @@ window.ZGestorApp = {
     this.renderContentOnly();
   },
 
+  toggleDropdownObrigacoes() {
+    this.state.dropdownObrigacoesAberto = !Boolean(this.state.dropdownObrigacoesAberto);
+    const menuOb = document.getElementById('dropdown-menu-obrigacoes');
+    if (menuOb) {
+      menuOb.classList.toggle('hidden', !this.state.dropdownObrigacoesAberto);
+    }
+  },
+
+  toggleFiltroObrigacaoMulti(titulo, marcada) {
+    const atual = new Set(Array.isArray(this.state.filtroTarefaObrigacoes) ? this.state.filtroTarefaObrigacoes : []);
+    if (marcada) atual.add(titulo);
+    else atual.delete(titulo);
+    this.state.filtroTarefaObrigacoes = [...atual];
+    this.state.filtroTarefaObrigacao = 'TODOS';
+    this.state.dropdownObrigacoesAberto = true;
+    this.renderContentOnly();
+  },
+
+  limparFiltroObrigacoesMulti() {
+    this.state.filtroTarefaObrigacoes = [];
+    this.state.filtroTarefaObrigacao = 'TODOS';
+    this.renderContentOnly();
+  },
+
   selecionarDiaCalendario(dataStr) {
     this.state.calendarioDiaSelecionado = this.state.calendarioDiaSelecionado === dataStr ? null : dataStr;
     this.renderContentOnly();
@@ -1839,6 +1870,7 @@ window.ZGestorApp = {
     const fCliente = this.state.filtroTarefaCliente || 'TODOS';
     const fModalidade = this.state.filtroTarefaModalidade || 'TODOS';
     const fObrigacao = this.state.filtroTarefaObrigacao || 'TODOS';
+    const fObrigacoes = Array.isArray(this.state.filtroTarefaObrigacoes) ? this.state.filtroTarefaObrigacoes : [];
     const fStatus = this.state.filtroTarefaStatus || 'TODOS';
     const fTransmissao = this.state.filtroTarefaTransmissao || 'TODAS';
     const fCarteira = this.state.filtroTarefaCarteira || 'TODOS';
@@ -1854,7 +1886,12 @@ window.ZGestorApp = {
     }
     if (fCliente !== 'TODOS') lista = lista.filter(t => t.empresa_id === fCliente);
     if (fModalidade !== 'TODOS') lista = lista.filter(t => t.tipo === fModalidade);
-    if (fObrigacao !== 'TODOS') lista = lista.filter(t => (t.titulo || '') === fObrigacao);
+    if (fObrigacoes.length > 0) {
+      const obSet = new Set(fObrigacoes);
+      lista = lista.filter(t => obSet.has(t.titulo || ''));
+    } else if (fObrigacao !== 'TODOS') {
+      lista = lista.filter(t => (t.titulo || '') === fObrigacao);
+    }
     if (fTransmissao === 'TRANSMISSOES') lista = lista.filter(t => db.ehTarefaTransmissaoObrigacao(t));
     else if (fTransmissao === 'OUTRAS') lista = lista.filter(t => !db.ehTarefaTransmissaoObrigacao(t));
     if (fCarteira !== 'TODOS') {
@@ -5905,7 +5942,7 @@ window.ZGestorApp = {
 
   async importarPDFCadastro(modulo) {
     try {
-      const { abrirImportacao } = await import('./lib/importarDocumento.mjs?v=1.5.20');
+      const { abrirImportacao } = await import('./lib/importarDocumento.mjs?v=1.5.21');
       abrirImportacao(modulo);
     } catch (err) {
       this.showToast('Não foi possível abrir o leitor de PDFs. Recarregue a página e tente novamente.', 'error');
