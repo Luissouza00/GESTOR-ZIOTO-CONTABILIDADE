@@ -1,6 +1,6 @@
 {
   "name": "zgestor",
-  "version": "1.5.27",
+  "version": "1.5.28",
   "description": "ZGestor Contábil - Sistema de Gestão de Escritório e Portal do Cliente",
   "main": "index.html",
   "scripts": {

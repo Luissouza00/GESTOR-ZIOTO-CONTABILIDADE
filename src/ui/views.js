@@ -3100,7 +3100,21 @@ window.ZGestorViews = {
                 </div>
 
                 <!-- Lista Limpa de Guias para Envio -->
+                ${(() => {
+                  const secoesCol = appState.guiasSecoesColapsadas || {};
+                  const colAtivas = Boolean(secoesCol.ativas);
+                  return `
                 <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                  <div
+                    onclick="ZGestorApp.toggleSecaoGuias('ativas')"
+                    class="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between cursor-pointer hover:bg-slate-100/80 transition select-none">
+                    <div class="flex items-center gap-2">
+                      <span class="text-xs text-slate-400 font-mono">${colAtivas ? '▶' : '▼'}</span>
+                      <h3 class="text-sm font-bold text-slate-900">Guias Pendentes & Em Rota (${listaGuiasAtivas.length})</h3>
+                    </div>
+                    <span class="text-[11px] font-semibold text-slate-500">${colAtivas ? 'Clique para expandir' : 'Clique para recolher'}</span>
+                  </div>
+                  ${!colAtivas ? `
                   <div class="overflow-x-auto w-full">
                     <table class="w-full min-w-[700px] text-left border-collapse text-xs">
                       <thead>
@@ -3181,13 +3195,23 @@ window.ZGestorViews = {
                       </tbody>
                     </table>
                   </div>
+                  ` : ''}
                 </div>
+                  `;
+                })()}
 
                 <!-- ARQUIVO DE PROTOCOLOS DO MÊS (OFFICE BOY) -->
+                ${(() => {
+                  const secoesCol = appState.guiasSecoesColapsadas || {};
+                  const colProt = Boolean(secoesCol.protocolos);
+                  return `
                 <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-                  <div class="p-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+                  <div
+                    onclick="ZGestorApp.toggleSecaoGuias('protocolos')"
+                    class="p-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between cursor-pointer hover:bg-slate-100/80 transition select-none">
                     <div>
                       <h3 class="text-sm font-bold text-slate-900 flex items-center gap-2">
+                        <span class="text-xs text-slate-400 font-mono">${colProt ? '▶' : '▼'}</span>
                         <i data-lucide="archive" class="w-4 h-4 text-indigo-600"></i>
                         <span>Arquivo de Protocolos de Office Boy — Competência ${comp}</span>
                       </h3>
@@ -3198,7 +3222,7 @@ window.ZGestorViews = {
                     </span>
                   </div>
 
-                  ${protocolosComp.length === 0 ? `
+                  ${!colProt ? (protocolosComp.length === 0 ? `
                     <div class="p-6 text-center text-xs text-slate-400 italic">
                       Nenhum protocolo de Office Boy gerado nesta competência ainda. Selecione as guias acima e clique em "Imprimir & Gerar Protocolo Office Boy".
                     </div>
@@ -3253,48 +3277,113 @@ window.ZGestorViews = {
                         `;
                       }).join('')}
                     </div>
-                  `}
+                  `) : ''}
                 </div>
+                  `;
+                })()}
 
-                <!-- SEÇÃO SEPARADA: GUIAS JÁ ASSINADAS E ARQUIVADAS -->
-                ${listaGuiasArquivadas.length > 0 ? `
+                <!-- SEÇÃO SEPARADA: GUIAS JÁ ASSINADAS E ARQUIVADAS (AGLUTINADAS POR DIA DE ENVIO) -->
+                ${listaGuiasArquivadas.length > 0 ? (() => {
+                  const secoesCol = appState.guiasSecoesColapsadas || {};
+                  const colArq = Boolean(secoesCol.arquivadas);
+                  const diasExpandidos = appState.guiasArquivadasDiasExpandidos || {};
+                  const gruposPorDia = new Map();
+                  for (let i = 0; i < listaGuiasArquivadas.length; i++) {
+                    const g = listaGuiasArquivadas[i];
+                    const diaKey = String(g.data_envio || g.data_arquivamento || '').slice(0, 10) || 'SEM_DATA';
+                    let arr = gruposPorDia.get(diaKey);
+                    if (!arr) {
+                      arr = [];
+                      gruposPorDia.set(diaKey, arr);
+                    }
+                    arr.push(g);
+                  }
+                  const diasOrdenados = Array.from(gruposPorDia.keys()).sort((a, b) => {
+                    if (a === 'SEM_DATA') return 1;
+                    if (b === 'SEM_DATA') return -1;
+                    return b.localeCompare(a);
+                  });
+                  return `
                   <div class="bg-white rounded-2xl border border-teal-200 shadow-xs overflow-hidden">
-                    <div class="p-4 bg-teal-50/70 border-b border-teal-200 flex items-center justify-between">
+                    <div
+                      onclick="ZGestorApp.toggleSecaoGuias('arquivadas')"
+                      class="p-4 bg-teal-50/70 border-b border-teal-200 flex items-center justify-between cursor-pointer hover:bg-teal-100/60 transition select-none">
                       <div>
                         <h3 class="text-sm font-bold text-teal-950 flex items-center gap-2">
+                          <span class="text-xs text-teal-600 font-mono">${colArq ? '▶' : '▼'}</span>
                           <i data-lucide="folder-check" class="w-4 h-4 text-teal-700"></i>
                           <span>Guias Assinadas e Arquivadas (${listaGuiasArquivadas.length})</span>
                         </h3>
-                        <p class="text-[11px] text-teal-800/80">Guias já entregues e arquivadas separadamente da lista de pendências.</p>
+                        <p class="text-[11px] text-teal-800/80">Aglutinadas por dia de envio. Clique em um dia para ver todas as guias detalhadas.</p>
                       </div>
+                      <span class="px-2.5 py-1 rounded-full bg-white border border-teal-200 text-xs font-bold text-teal-800">
+                        ${diasOrdenados.length} dia(s)
+                      </span>
                     </div>
-                    <div class="divide-y divide-slate-100">
-                      ${listaGuiasArquivadas.map(g => {
-                        const emp = this.obterEmp(db, g.empresa_id, g);
-                        const canalBadge = g.canal_envio && ['WhatsApp', 'E-mail'].includes(g.canal_envio)
-                          ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${g.canal_envio === 'WhatsApp' ? 'bg-emerald-100 text-emerald-900 border border-emerald-300' : 'bg-indigo-100 text-indigo-900 border border-indigo-300'}">${g.canal_envio === 'WhatsApp' ? '💬 WhatsApp' : '✉️ E-mail'}</span>`
-                          : '';
+                    ${!colArq ? `
+                    <div class="divide-y divide-slate-200">
+                      ${diasOrdenados.map(diaKey => {
+                        const itensDia = gruposPorDia.get(diaKey) || [];
+                        const isDiaAberto = Boolean(diasExpandidos[diaKey]);
+                        const qtdEmpresasDia = new Set(itensDia.map(x => x.empresa_id || x.nome_cliente || x.id)).size;
+                        const qtdWpp = itensDia.filter(x => x.canal_envio === 'WhatsApp').length;
+                        const qtdEmail = itensDia.filter(x => x.canal_envio === 'E-mail').length;
+                        const qtdOffice = itensDia.filter(x => x.canal_envio !== 'WhatsApp' && x.canal_envio !== 'E-mail').length;
+                        const labelDia = diaKey === 'SEM_DATA' ? 'Sem data informada' : this.formatDate(diaKey);
                         return `
-                          <div class="px-4 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs hover:bg-slate-50">
-                            <div class="flex items-center gap-2 flex-wrap">
-                              <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-teal-100 text-teal-900 border border-teal-300">✓ Arquivada</span>
-                              ${canalBadge}
-                              <span class="font-bold text-slate-900">${this.escapeHtml(this.nomeEmp(emp, { comCodigo: true, fallbackObj: g }))}</span>
-                              <span class="text-slate-600">• ${this.escapeHtml(g.tipo_guia || '')}</span>
-                              <span class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200 text-[10px] font-mono">Comp. ${g.competencia}</span>
+                          <div>
+                            <div
+                              onclick="ZGestorApp.toggleDiaGuiasArquivadas('${diaKey}')"
+                              class="px-4 py-3 bg-slate-50/70 hover:bg-teal-50/50 flex flex-col sm:flex-row sm:items-center justify-between gap-2 cursor-pointer transition select-none">
+                              <div class="flex items-center gap-2.5 flex-wrap">
+                                <span class="text-xs text-teal-700 font-mono">${isDiaAberto ? '▼' : '▶'}</span>
+                                <span class="font-extrabold text-xs text-slate-900">📅 ${labelDia}</span>
+                                <span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-teal-100 text-teal-900 border border-teal-300">
+                                  ${itensDia.length} guia(s)
+                                </span>
+                                <span class="text-[11px] font-semibold text-slate-600">• ${qtdEmpresasDia} empresa(s)</span>
+                              </div>
+                              <div class="flex items-center gap-1.5 flex-wrap text-[10px]">
+                                ${qtdWpp > 0 ? `<span class="px-2 py-0.5 rounded-full font-bold bg-emerald-100 text-emerald-900 border border-emerald-300">💬 WhatsApp: ${qtdWpp}</span>` : ''}
+                                ${qtdEmail > 0 ? `<span class="px-2 py-0.5 rounded-full font-bold bg-indigo-100 text-indigo-900 border border-indigo-300">✉️ E-mail: ${qtdEmail}</span>` : ''}
+                                ${qtdOffice > 0 ? `<span class="px-2 py-0.5 rounded-full font-bold bg-blue-100 text-blue-900 border border-blue-300">🖨️ Protocolo/Outros: ${qtdOffice}</span>` : ''}
+                              </div>
                             </div>
-                            <div class="flex items-center gap-3 text-[11px] text-slate-500 shrink-0 flex-wrap">
-                              ${g.data_envio ? `<span>Envio: <strong>${this.formatDate(g.data_envio)}</strong>${(g.enviado_por || g.responsavel_nome) ? ` (${this.escapeHtml(g.enviado_por || g.responsavel_nome)})` : ''}</span>` : ''}
-                              <span>Venc: <strong>${this.formatDate(g.data_vencimento)}</strong></span>
-                              ${g.protocolo_codigo ? `<span class="font-mono font-bold text-teal-700">${g.protocolo_codigo}</span>` : ''}
-                              <button onclick="ZGestorApp.excluirGuiaImposto('${g.id}')" class="p-1 rounded text-slate-400 hover:text-rose-600 cursor-pointer" title="Excluir Guia"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
-                            </div>
+                            ${isDiaAberto ? `
+                              <div class="divide-y divide-slate-100 bg-white border-t border-slate-100">
+                                ${itensDia.map(g => {
+                                  const emp = this.obterEmp(db, g.empresa_id, g);
+                                  const canalBadge = g.canal_envio && ['WhatsApp', 'E-mail'].includes(g.canal_envio)
+                                    ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${g.canal_envio === 'WhatsApp' ? 'bg-emerald-100 text-emerald-900 border border-emerald-300' : 'bg-indigo-100 text-indigo-900 border border-indigo-300'}">${g.canal_envio === 'WhatsApp' ? '💬 WhatsApp' : '✉️ E-mail'}</span>`
+                                    : '';
+                                  return `
+                                    <div class="px-4 pl-8 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs hover:bg-slate-50">
+                                      <div class="flex items-center gap-2 flex-wrap">
+                                        <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-teal-100 text-teal-900 border border-teal-300">✓ Arquivada</span>
+                                        ${canalBadge}
+                                        <span class="font-bold text-slate-900">${this.escapeHtml(this.nomeEmp(emp, { comCodigo: true, fallbackObj: g }))}</span>
+                                        <span class="text-slate-600">• ${this.escapeHtml(g.tipo_guia || '')}</span>
+                                        <span class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200 text-[10px] font-mono">Comp. ${g.competencia}</span>
+                                      </div>
+                                      <div class="flex items-center gap-3 text-[11px] text-slate-500 shrink-0 flex-wrap">
+                                        ${g.data_envio ? `<span>Envio: <strong>${this.formatDate(g.data_envio)}</strong>${(g.enviado_por || g.responsavel_nome) ? ` (${this.escapeHtml(g.enviado_por || g.responsavel_nome)})` : ''}</span>` : ''}
+                                        <span>Venc: <strong>${this.formatDate(g.data_vencimento)}</strong></span>
+                                        ${g.protocolo_codigo ? `<span class="font-mono font-bold text-teal-700">${g.protocolo_codigo}</span>` : ''}
+                                        <button onclick="ZGestorApp.excluirGuiaImposto('${g.id}')" class="p-1 rounded text-slate-400 hover:text-rose-600 cursor-pointer" title="Excluir Guia"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
+                                      </div>
+                                    </div>
+                                  `;
+                                }).join('')}
+                              </div>
+                            ` : ''}
                           </div>
                         `;
                       }).join('')}
                     </div>
+                    ` : ''}
                   </div>
-                ` : ''}
+                  `;
+                })() : ''}
               </div>
             `;
           })()}
@@ -6237,7 +6326,7 @@ window.ZGestorViews = {
           <div class="zg-auth-footer mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-400">
             <span>ZGestor Enterprise PWA</span>
             <span class="zg-auth-version inline-flex items-center gap-1 font-mono font-semibold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
-              <span class="zg-auth-dot w-1.5 h-1.5 rounded-full bg-emerald-500" style="width:6px;height:6px;"></span> ${window.ZGESTOR_VERSION || 'v1.5.27'}
+              <span class="zg-auth-dot w-1.5 h-1.5 rounded-full bg-emerald-500" style="width:6px;height:6px;"></span> ${window.ZGESTOR_VERSION || 'v1.5.28'}
             </span>
           </div>
         </div>
