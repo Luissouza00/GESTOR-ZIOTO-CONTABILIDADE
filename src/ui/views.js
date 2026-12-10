@@ -3411,7 +3411,7 @@ window.ZGestorViews = {
             </div>
             <h1 class="text-lg font-bold text-slate-900">Controle de Parcelamentos — Comp. ${comp}</h1>
             <p class="text-xs text-slate-500">
-              Acordos marcados como <strong>Ativo</strong> ou <strong>Ativo em Atraso</strong> entram automaticamente na aba de Protocolos de Guias.
+              Guias de acordos <strong>Ativo</strong> ou <strong>Ativo em Atraso</strong> marcadas como <strong>Emitida</strong> entram automaticamente no Controle de Guias / Protocolos.
             </p>
           </div>
           <div class="flex flex-wrap items-center gap-2">
@@ -6237,7 +6237,7 @@ window.ZGestorViews = {
           <div class="zg-auth-footer mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-400">
             <span>ZGestor Enterprise PWA</span>
             <span class="zg-auth-version inline-flex items-center gap-1 font-mono font-semibold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
-              <span class="zg-auth-dot w-1.5 h-1.5 rounded-full bg-emerald-500" style="width:6px;height:6px;"></span> ${window.ZGESTOR_VERSION || 'v1.5.26'}
+              <span class="zg-auth-dot w-1.5 h-1.5 rounded-full bg-emerald-500" style="width:6px;height:6px;"></span> ${window.ZGESTOR_VERSION || 'v1.5.27'}
             </span>
           </div>
         </div>

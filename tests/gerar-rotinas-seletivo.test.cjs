@@ -255,3 +255,67 @@ test('concluir PGDAS pelo Side Peek ou edicao gera guia DAS no Controle de Guias
   assert.equal(guias[0].tipo_guia, 'DAS - Simples Nacional');
   assert.equal(guias[0].data_vencimento, '2026-12-21');
 });
+
+test('concluir ICMS Simples com guia especifica existente nao gera DAE/DARE generica duplicada', () => {
+  const db = createDbFixture();
+  db.data.guias_impostos = [{
+    id: 'gimp-icms-esp-1',
+    empresa_id: 'emp-1',
+    competencia: '10/2026',
+    tipo_guia: 'ICMS AntecipaÃ§Ã£o',
+    departamento: 'FISCAL',
+    data_vencimento: '2026-12-18',
+    segundo_mes_subsequente: true,
+    status_envio: 'IMPRESSA_OFFICE_BOY'
+  }];
+  db.data.tarefas = [{
+    id: 'tar-icms-sn-1',
+    empresa_id: 'emp-1',
+    competencia: '10/2026',
+    departamento: 'FISCAL',
+    titulo: 'ApuraÃ§Ã£o de ICMS (DIFAL / ST / AntecipaÃ§Ã£o) - Simples Nacional',
+    prazo_entrega: '2026-12-18',
+    status: 'EM_ANDAMENTO',
+    icms_apuracao_definida: true,
+    icms_apuracao_tipos: ['ICMS AntecipaÃ§Ã£o']
+  }];
+
+  db.atualizarStatusObservacaoTarefa('tar-icms-sn-1', 'ENTREGUE', 'Concluido', '2026-12-09');
+  const guiasIcms = db.data.guias_impostos.filter(g => g.empresa_id === 'emp-1' && g.competencia === '10/2026');
+  assert.equal(guiasIcms.length, 1);
+  assert.equal(guiasIcms[0].tipo_guia, 'ICMS AntecipaÃ§Ã£o');
+});
+
+test('guia de parcelamento so aparece no Controle de Guias quando marcada como EMITIDA', () => {
+  const db = createDbFixture();
+  db.data.guias_impostos = [];
+  db.data.parcelamentos = [{
+    id: 'parc-1',
+    empresa_id: 'emp-1',
+    orgao: 'PGFN',
+    modalidade: 'Simples Nacional',
+    status: 'ATIVO',
+    valor_parcela: 350
+  }];
+  db.data.parcelamento_guias = [{
+    id: 'pg-1',
+    parcelamento_id: 'parc-1',
+    empresa_id: 'emp-1',
+    competencia: '11/2026',
+    numero_parcela: 5,
+    data_vencimento: '2026-12-30',
+    valor_guia: 350,
+    status_guia: 'PENDENTE_EMISSAO'
+  }];
+
+  db.sincronizarGuiasParcelamentoNoProtocolo('11/2026');
+  assert.equal(db.data.guias_impostos.length, 0);
+
+  db.atualizarStatusGuiaParcelamento('pg-1', 'EMITIDA');
+  assert.equal(db.data.guias_impostos.length, 1);
+  assert.equal(db.data.guias_impostos[0].parcelamento_guia_id, 'pg-1');
+  assert.equal(db.data.guias_impostos[0].status_envio, 'PENDENTE');
+
+  db.atualizarStatusGuiaParcelamento('pg-1', 'PENDENTE_EMISSAO');
+  assert.equal(db.data.guias_impostos.length, 0);
+});

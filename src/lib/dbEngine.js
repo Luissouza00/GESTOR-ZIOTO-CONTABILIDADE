@@ -3151,6 +3151,11 @@
       const tituloLower = (t.titulo || '').toLowerCase();
       const ehPgdas = tituloLower.includes('pgdas') || tituloLower.includes('guia das') || tituloLower.includes('simei');
 
+      const jaTemGuiaIcmsComp = () => (this.data.guias_impostos || []).some(
+        g => g && g.empresa_id === t.empresa_id && g.competencia === t.competencia && String(g.tipo_guia || '').toLowerCase().includes('icms')
+      );
+      const temTiposEspecificosIcms = Boolean(t.icms_apuracao_definida && Array.isArray(t.icms_apuracao_tipos) && t.icms_apuracao_tipos.length > 0);
+
       if (ehPgdas) {
         const tipoGuiaAlvo = empTarefa && empTarefa.regime_tributario === 'MEI' ? 'DAS - SIMEI (MEI)' : 'DAS - Simples Nacional';
         if (acao === 'ENTREGUE_NORMAL') {
@@ -3161,13 +3166,17 @@
       } else if (tipoApur === 'ICMS_PRESUMIDO_REAL') {
         const vencDia8Util = this.calcularDataMesSubsequenteUtil(t.competencia, 8, true);
         if (acao === 'ENTREGUE_NORMAL') {
-          this._garantirGuiaPorConclusaoTarefa(t, 'DAE / DARE - ICMS Mensal (Normal)', 8, false, vencDia8Util);
+          if (!temTiposEspecificosIcms && !jaTemGuiaIcmsComp()) {
+            this._garantirGuiaPorConclusaoTarefa(t, 'DAE / DARE - ICMS Mensal (Normal)', 8, false, vencDia8Util);
+          }
         } else if (acao === 'SEM_MOVIMENTO') {
           this._removerGuiasPendentesPorFiltro(g => g.empresa_id === t.empresa_id && g.competencia === t.competencia && String(g.tipo_guia || '').toLowerCase().includes('icms'));
         }
       } else if (tipoApur === 'ICMS_SIMPLES' && !tituloLower.includes('destda')) {
         if (acao === 'ENTREGUE_NORMAL') {
-          this._garantirGuiaPorConclusaoTarefa(t, 'DAE / DARE - ICMS (Antecipação / DIFAL / ST)', 20, true);
+          if (!temTiposEspecificosIcms && !jaTemGuiaIcmsComp()) {
+            this._garantirGuiaPorConclusaoTarefa(t, 'DAE / DARE - ICMS (Antecipação / DIFAL / ST)', 20, true);
+          }
         } else if (acao === 'SEM_MOVIMENTO') {
           this._removerGuiasPendentesPorFiltro(g => g.empresa_id === t.empresa_id && g.competencia === t.competencia && String(g.tipo_guia || '').toLowerCase().includes('icms'));
         }
@@ -4682,9 +4691,11 @@
         const parc = (this.data.parcelamentos || []).find(p => p.id === g.parcelamento_id);
         if (parc && this.empresaSuspensa(parc.empresa_id)) return;
         const ativo = Boolean(parc && (parc.status === 'ATIVO' || parc.status === 'EM_ATRASO'));
+        const guiaEmitida = g.status_guia === 'EMITIDA' || g.status_guia === 'ENVIADA_CLIENTE';
+        const deveAparecerNoControle = ativo && guiaEmitida;
         const idxExist = this.data.guias_impostos.findIndex(gi => gi.parcelamento_guia_id === g.id);
 
-        if (ativo) {
+        if (deveAparecerNoControle) {
           const tipoLabel = `Parcelamento — ${parc.orgao || 'Tributário'}`;
           const obsLabel = `${parc.modalidade || ''}${parc.status === 'EM_ATRASO' ? ' • ATIVO EM ATRASO' : ''}`.trim();
           if (idxExist === -1) {
@@ -4830,6 +4841,7 @@
         guia.data_envio_cliente = null;
       }
 
+      this.sincronizarGuiasParcelamentoNoProtocolo(guia.competencia);
       this.saveLocalData();
       const emp = this.data.empresas.find(e => e.id === guia.empresa_id);
       this.registrarLog(
