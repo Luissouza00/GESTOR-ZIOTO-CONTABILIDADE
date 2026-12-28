@@ -1143,7 +1143,7 @@ window.ZGestorApp = {
     const toggleBtnEl = document.getElementById('sidebar-toggle-btn');
     const versionEl = document.getElementById('sidebar-system-version');
     const versionCollapsedEl = document.getElementById('sidebar-collapsed-version');
-    const versaoAtual = window.ZGESTOR_VERSION || 'v1.5.31';
+    const versaoAtual = window.ZGESTOR_VERSION || 'v1.5.32';
 
     if (versionEl) versionEl.textContent = versaoAtual;
     if (versionCollapsedEl) {
@@ -1608,7 +1608,7 @@ window.ZGestorApp = {
             <span>${this.state.temaEscuro ? '☀️ Modo Claro' : '🌙 Modo Escuro'}</span>
           </button>
           <span class="hidden lg:inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-100 text-slate-600 border border-slate-200 font-mono font-bold text-[10.5px]" title="Versão ativa do ZGestor">
-            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> ${window.ZGESTOR_VERSION || 'v1.5.31'}
+            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> ${window.ZGESTOR_VERSION || 'v1.5.32'}
           </span>
         </div>
 
@@ -6009,7 +6009,7 @@ window.ZGestorApp = {
 
   async importarPDFCadastro(modulo) {
     try {
-      const { abrirImportacao } = await import('./lib/importarDocumento.mjs?v=1.5.31');
+      const { abrirImportacao } = await import('./lib/importarDocumento.mjs?v=1.5.32');
       abrirImportacao(modulo);
     } catch (err) {
       this.showToast('Não foi possível abrir o leitor de PDFs. Recarregue a página e tente novamente.', 'error');
@@ -13063,6 +13063,45 @@ Elabore um Plano de Ação Executivo com 3 prioridades operacionais imediatas e 
     this.state.subTabTarefas = 'obrigacoes';
     this.state.modoVisualizacaoTarefas = 'calendario';
     this.navigate('tarefas');
+  },
+
+  async abrirOuInstalarZiotoAuditoria() {
+    let appAbriu = false;
+    const marcarComoAberto = () => {
+      appAbriu = true;
+    };
+    const aoMudarVisibilidade = () => {
+      if (document.hidden) marcarComoAberto();
+    };
+
+    window.addEventListener('blur', marcarComoAberto, { once: true });
+    document.addEventListener('visibilitychange', aoMudarVisibilidade, { once: true });
+
+    window.location.href = 'zioto-auditoria://abrir';
+
+    setTimeout(async () => {
+      window.removeEventListener('blur', marcarComoAberto);
+      document.removeEventListener('visibilitychange', aoMudarVisibilidade);
+      if (appAbriu) return;
+
+      this.showToast('Aplicativo não detectado. Buscando instalador mais recente do Zioto Auditoria...', 'info');
+      try {
+        const resp = await fetch('https://api.github.com/repos/Luissouza00/zioto-auditoria-releases/releases/latest');
+        if (resp.ok) {
+          const rel = await resp.json();
+          const exe = (rel.assets || []).find(a =>
+            String(a.name || '').toLowerCase().endsWith('.exe')
+          );
+          if (exe && exe.browser_download_url) {
+            window.open(exe.browser_download_url, '_blank');
+            return;
+          }
+        }
+      } catch (_) {
+        // Fallback para a página de releases
+      }
+      window.open('https://github.com/Luissouza00/zioto-auditoria-releases/releases/latest', '_blank');
+    }, 1800);
   },
 
   openModalAjudaHub() {

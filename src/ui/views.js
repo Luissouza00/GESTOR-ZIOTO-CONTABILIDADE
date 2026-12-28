@@ -6577,7 +6577,7 @@ window.ZGestorViews = {
           <div class="zg-auth-footer mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-400">
             <span>ZGestor Enterprise PWA</span>
             <span class="zg-auth-version inline-flex items-center gap-1 font-mono font-semibold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
-              <span class="zg-auth-dot w-1.5 h-1.5 rounded-full bg-emerald-500" style="width:6px;height:6px;"></span> ${window.ZGESTOR_VERSION || 'v1.5.31'}
+              <span class="zg-auth-dot w-1.5 h-1.5 rounded-full bg-emerald-500" style="width:6px;height:6px;"></span> ${window.ZGESTOR_VERSION || 'v1.5.32'}
             </span>
           </div>
         </div>
@@ -8102,9 +8102,10 @@ window.ZGestorViews = {
         id: 'recupera',
         marcaMenor: 'zioto',
         titulo: 'auditoria',
-        subtitulo: 'Cruzamento Fiscal, Recuperação Tributária e Conferência SPED',
-        ativo: false,
-        textoBotaoInativo: 'Em breve'
+        subtitulo: 'Zioto Auditoria Tributária — Cruzamento Fiscal, Recuperação e Conferência SPED',
+        ativo: true,
+        acao: "ZGestorApp.abrirOuInstalarZiotoAuditoria()",
+        textoBotaoAtivo: 'Abrir / Baixar App'
       }
     ];
 
@@ -8245,7 +8246,7 @@ window.ZGestorViews = {
                       type="button"
                       onclick="${mod.acao}"
                       class="mt-4 w-full py-2.5 px-4 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-extrabold text-xs shadow-sm transition cursor-pointer">
-                      Acessar
+                      ${this.escapeHtml(mod.textoBotaoAtivo || 'Acessar')}
                     </button>
                   </div>
                 `;
