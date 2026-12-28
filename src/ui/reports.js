@@ -427,6 +427,75 @@ window.ZGestorReports = {
     this.abrirJanelaImpressao(`Lote de Recibos de Cobrança PIX — Competência ${competencia} (${listaAlvo.length} recibo(s), 1 por página)`, paginasHtml.join(''));
   },
 
+  ordenarHonorariosRelatorio(lista = [], appState = {}, db = window.zgestorDB, V = window.ZGestorViews) {
+    const ordem = appState.relatorioHonorarioOrdem || 'ALFABETICA';
+    const criterioCustom = appState.relatorioHonorarioCriterioCustom || 'SALDO_ABERTO_DESC';
+    const ordemManual = Array.isArray(appState.relatorioHonorarioOrdemManual) ? appState.relatorioHonorarioOrdemManual : [];
+
+    const obterEmp = (h) => (db && db.obterEmpresaSegura ? db.obterEmpresaSegura(h.empresa_id, h) : (db?.data?.empresas || []).find(e => e.id === h.empresa_id));
+    const obterNome = (h) => {
+      const emp = obterEmp(h);
+      return String((emp && (emp.razao_social || emp.nome_fantasia)) || h.nome_cliente || '').trim();
+    };
+    const obterIdNum = (h) => {
+      const emp = obterEmp(h);
+      const raw = emp && emp.codigo_interno ? String(emp.codigo_interno).replace(/\D/g, '') : '';
+      return raw ? Number(raw) : Number.MAX_SAFE_INTEGER;
+    };
+
+    const ordenada = [...(lista || [])];
+    if (ordem === 'ID_CLIENTE') {
+      ordenada.sort((a, b) => {
+        const ia = obterIdNum(a);
+        const ib = obterIdNum(b);
+        if (ia !== ib) return ia - ib;
+        return obterNome(a).localeCompare(obterNome(b), 'pt-BR', { sensitivity: 'base' });
+      });
+      return { lista: ordenada, labelOrdem: 'Ordenação: Nº ID do Cliente' };
+    }
+
+    if (ordem === 'PERSONALIZADA') {
+      if (criterioCustom === 'MANUAL' && ordemManual.length > 0) {
+        const mapaPos = new Map(ordemManual.map((k, idx) => [k, idx]));
+        ordenada.sort((a, b) => {
+          const pa = mapaPos.has(a.empresa_id || a.id) ? mapaPos.get(a.empresa_id || a.id) : Number.MAX_SAFE_INTEGER;
+          const pb = mapaPos.has(b.empresa_id || b.id) ? mapaPos.get(b.empresa_id || b.id) : Number.MAX_SAFE_INTEGER;
+          if (pa !== pb) return pa - pb;
+          return obterNome(a).localeCompare(obterNome(b), 'pt-BR', { sensitivity: 'base' });
+        });
+        return { lista: ordenada, labelOrdem: 'Ordenação: Personalizada (Manual)' };
+      }
+      if (criterioCustom === 'VENCIMENTO_ASC') {
+        ordenada.sort((a, b) => {
+          const da = String(a.data_vencimento || '9999-12-31');
+          const dbv = String(b.data_vencimento || '9999-12-31');
+          if (da !== dbv) return da.localeCompare(dbv);
+          return obterNome(a).localeCompare(obterNome(b), 'pt-BR', { sensitivity: 'base' });
+        });
+        return { lista: ordenada, labelOrdem: 'Ordenação: Personalizada (Vencimento)' };
+      }
+      if (criterioCustom === 'VALOR_MENSAL_DESC') {
+        ordenada.sort((a, b) => {
+          const va = Number(a.valor_mensal || 0);
+          const vb = Number(b.valor_mensal || 0);
+          if (vb !== va) return vb - va;
+          return obterNome(a).localeCompare(obterNome(b), 'pt-BR', { sensitivity: 'base' });
+        });
+        return { lista: ordenada, labelOrdem: 'Ordenação: Personalizada (Maior Valor Mensal)' };
+      }
+      ordenada.sort((a, b) => {
+        const sa = Number(a.saldo_aberto || 0);
+        const sb = Number(b.saldo_aberto || 0);
+        if (sb !== sa) return sb - sa;
+        return obterNome(a).localeCompare(obterNome(b), 'pt-BR', { sensitivity: 'base' });
+      });
+      return { lista: ordenada, labelOrdem: 'Ordenação: Personalizada (Maior Saldo em Aberto)' };
+    }
+
+    ordenada.sort((a, b) => obterNome(a).localeCompare(obterNome(b), 'pt-BR', { sensitivity: 'base' }));
+    return { lista: ordenada, labelOrdem: 'Ordenação: Alfabética (A–Z)' };
+  },
+
   // ===========================================================================
   // RELATÓRIOS GERENCIAIS PARA TODAS AS ABAS DO SISTEMA
   // ===========================================================================
@@ -886,13 +955,14 @@ window.ZGestorReports = {
         return;
       }
       db.sincronizarSaldosAnterioresHonorarios(comp);
-      const lista = db.data.honorarios.filter(h => h.competencia === comp);
+      const listaBruta = db.data.honorarios.filter(h => h.competencia === comp);
+      const { lista, labelOrdem } = this.ordenarHonorariosRelatorio(listaBruta, appState, db, V);
       const totPrev = lista.reduce((s, h) => s + (Number(h.valor_mensal) + Number(h.saldo_anterior || 0) + Number(h.parcela_decimo?.valor || 0) + Number(h.servicos_extras) - Number(h.desconto)), 0);
       const totPago = lista.reduce((s, h) => s + Number(h.valor_pago), 0);
       const totAberto = lista.reduce((s, h) => s + Number(h.saldo_aberto), 0);
 
       const html = `
-        ${this.cabecalhoPadraoRelatorio(`Relatório Financeiro de Honorários Contábeis — Competência ${comp}`, `Honorários de ${comp} com vencimento em ${sub.label} • Total c/ Saldo Anterior: ${V.formatCurrency(totPrev)} | Recebido: ${V.formatCurrency(totPago)} | Saldo em Aberto: ${V.formatCurrency(totAberto)}`)}
+        ${this.cabecalhoPadraoRelatorio(`Relatório Financeiro de Honorários Contábeis — Competência ${comp}`, `Honorários de ${comp} com vencimento em ${sub.label} • ${labelOrdem} • Total c/ Saldo Anterior: ${V.formatCurrency(totPrev)} | Recebido: ${V.formatCurrency(totPago)} | Saldo em Aberto: ${V.formatCurrency(totAberto)}`)}
         <table class="w-full text-xs border-collapse">
           <thead>
             <tr class="bg-slate-100 border-y border-slate-300 text-left">
