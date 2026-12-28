@@ -3653,7 +3653,8 @@
       const sub = this.obterMesSubsequente(competencia);
 
       const empresasAlvo = this.data.empresas.filter(e =>
-        (e.status === 'ATIVA' || e.status === 'EM_ONBOARDING') &&
+        !this.empresaSuspensa(e.id, competencia) &&
+        (e.status === 'ATIVA' || e.status === 'EM_ONBOARDING' || e.status === 'BAIXADA' || e.status === 'CONTRATO_ENCERRADO') &&
         (!empresaIdsOpt || empresaIdsOpt.has(e.id)) &&
         (!regimesOpt || regimesOpt.has(e.regime_tributario))
       );
@@ -4689,7 +4690,7 @@
 
       guiasMes.forEach(g => {
         const parc = (this.data.parcelamentos || []).find(p => p.id === g.parcelamento_id);
-        if (parc && this.empresaSuspensa(parc.empresa_id)) return;
+        if (parc && this.empresaSuspensa(parc.empresa_id, competencia)) return;
         const ativo = Boolean(parc && (parc.status === 'ATIVO' || parc.status === 'EM_ATRASO'));
         const guiaEmitida = g.status_guia === 'EMITIDA' || g.status_guia === 'ENVIADA_CLIENTE';
         const deveAparecerNoControle = ativo && guiaEmitida;
@@ -4782,7 +4783,7 @@
 
     gerarGuiasParcelamentoCompetencia(competencia) {
       let criadas = 0;
-      const ativos = this.data.parcelamentos.filter(p => !this.empresaSuspensa(p.empresa_id) && (p.status === 'ATIVO' || p.status === 'EM_ATRASO'));
+      const ativos = this.data.parcelamentos.filter(p => !this.empresaSuspensa(p.empresa_id, competencia) && (p.status === 'ATIVO' || p.status === 'EM_ATRASO'));
 
       ativos.forEach(parc => {
         const jaExiste = this.data.parcelamento_guias.some(
@@ -5079,7 +5080,7 @@
         : this.data.empresas;
 
       alvoEmpresas.forEach(emp => {
-        if (emp.status === 'SUSPENSA') return;
+        if (this.empresaSuspensa(emp.id)) return;
         tipos.forEach(t => {
           const nomeTipo = typeof t === 'string' ? t : t.nome;
           const jaExiste = this.data.cnds.some(c => c.empresa_id === emp.id && (c.tipo_cnd === nomeTipo || c.orgao === nomeTipo));
@@ -5121,7 +5122,7 @@
       const anoCorrente = hoje.getFullYear();
 
       empresas.forEach(emp => {
-        if (emp.status === 'SUSPENSA') return;
+        if (this.empresaSuspensa(emp.id, null, dataStore)) return;
         const jaTem = dataStore.alvaras.some(a => a.empresa_id === emp.id && (a.tipo === 'FUNCIONAMENTO' || (a.nome && a.nome.toLowerCase().includes('funcionamento'))));
         if (!jaTem) {
           const vencimentoPadrao = `${anoCorrente}-12-31`;
@@ -6004,7 +6005,8 @@
       const sub = this.obterMesSubsequente(competencia);
       let criados = 0;
       const empresasAtivas = this.data.empresas.filter(e =>
-        (e.status === 'ATIVA' || e.status === 'EM_ONBOARDING') &&
+        !this.empresaSuspensa(e.id, competencia) &&
+        (e.status === 'ATIVA' || e.status === 'EM_ONBOARDING' || e.status === 'BAIXADA' || e.status === 'CONTRATO_ENCERRADO') &&
         (!empresaIdsOpt || empresaIdsOpt.has(e.id)) &&
         (!regimesOpt || regimesOpt.has(e.regime_tributario))
       );
@@ -6325,8 +6327,29 @@
       return { criadas1, criadas2, ignoradas, compParcela1, compParcela2 };
     }
 
-    empresaSuspensa(empresaId) {
-      return Boolean(empresaId && this.data.empresas.some(e => e.id === empresaId && e.status === 'SUSPENSA'));
+    empresaSuspensa(empresaId, competencia = null, targetData = null) {
+      if (!empresaId) return false;
+      const store = targetData || this.data;
+      const listaEmp = (store && Array.isArray(store.empresas)) ? store.empresas : [];
+      const emp = listaEmp.find(e => e.id === empresaId);
+      if (!emp) return false;
+      if (emp.cadastro_excluido || emp.status === 'SUSPENSA' || emp.status === 'INATIVA') return true;
+      if (emp.status === 'BAIXADA' || emp.status === 'CONTRATO_ENCERRADO') {
+        const dataBaixa = String(emp.data_baixa || '').trim();
+        if (!dataBaixa) return true;
+        if (competencia) {
+          const normComp = this.normalizarCompetencia ? this.normalizarCompetencia(competencia) : String(competencia);
+          const partes = String(normComp).split('/');
+          if (partes.length === 2) {
+            const compYM = `${partes[1]}-${partes[0].padStart(2, '0')}`;
+            const baixaYM = dataBaixa.slice(0, 7);
+            return compYM >= baixaYM;
+          }
+        }
+        const hoje = new Date().toISOString().slice(0, 10);
+        return dataBaixa.slice(0, 10) <= hoje;
+      }
+      return false;
     }
 
     excluirCadastroEmpresa(empresaId) {
