@@ -92,6 +92,10 @@ window.ZGestorApp = {
     filtroHonorarioVencimento: 'TODOS',
     filtroHonorarioCanal: 'TODOS',
     filtroHonorarioPreferencia: 'TODOS',
+    relatorioHonorarioOrdem: 'ALFABETICA',
+    relatorioHonorarioCriterioCustom: 'SALDO_ABERTO_DESC',
+    relatorioHonorarioOrdemManual: [],
+    relatorioHonorarioBuscaManual: '',
     empresaOnboardingId: null,
     filtroOnboardingSomentePendentes: true,
     filtroOnboardingItensPendentes: false,
@@ -1139,7 +1143,7 @@ window.ZGestorApp = {
     const toggleBtnEl = document.getElementById('sidebar-toggle-btn');
     const versionEl = document.getElementById('sidebar-system-version');
     const versionCollapsedEl = document.getElementById('sidebar-collapsed-version');
-    const versaoAtual = window.ZGESTOR_VERSION || 'v1.5.30';
+    const versaoAtual = window.ZGESTOR_VERSION || 'v1.5.31';
 
     if (versionEl) versionEl.textContent = versaoAtual;
     if (versionCollapsedEl) {
@@ -1604,7 +1608,7 @@ window.ZGestorApp = {
             <span>${this.state.temaEscuro ? '☀️ Modo Claro' : '🌙 Modo Escuro'}</span>
           </button>
           <span class="hidden lg:inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-100 text-slate-600 border border-slate-200 font-mono font-bold text-[10.5px]" title="Versão ativa do ZGestor">
-            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> ${window.ZGESTOR_VERSION || 'v1.5.30'}
+            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> ${window.ZGESTOR_VERSION || 'v1.5.31'}
           </span>
         </div>
 
@@ -6005,7 +6009,7 @@ window.ZGestorApp = {
 
   async importarPDFCadastro(modulo) {
     try {
-      const { abrirImportacao } = await import('./lib/importarDocumento.mjs?v=1.5.30');
+      const { abrirImportacao } = await import('./lib/importarDocumento.mjs?v=1.5.31');
       abrirImportacao(modulo);
     } catch (err) {
       this.showToast('Não foi possível abrir o leitor de PDFs. Recarregue a página e tente novamente.', 'error');
@@ -12086,6 +12090,173 @@ Elabore um Plano de Ação Executivo com 3 prioridades operacionais imediatas e 
   // MODAL DE RELATÓRIO NFS-e SEPARADO POR CONTA + PLANILHA MODELO AUTOMÁTICA
   // Colunas exatas da Planilha Principal: CNPJ / CPF | Nome | Valor
   // ===========================================================================
+  openModalRelatorioHonorarios() {
+    try {
+      const salvo = localStorage.getItem('zgestor_rel_hon_ordem_custom');
+      if (salvo) {
+        const parsed = JSON.parse(salvo);
+        if (Array.isArray(parsed)) this.state.relatorioHonorarioOrdemManual = parsed;
+      }
+    } catch (_) {}
+    this.state.relatorioHonorarioBuscaManual = '';
+    this._renderModalRelatorioHonorarios();
+  },
+
+  setOrdemRelatorioHonorario(ordem) {
+    this.state.relatorioHonorarioOrdem = ordem || 'ALFABETICA';
+    this._renderModalRelatorioHonorarios();
+  },
+
+  setCriterioCustomRelatorioHonorario(criterio) {
+    this.state.relatorioHonorarioCriterioCustom = criterio || 'SALDO_ABERTO_DESC';
+    this._renderModalRelatorioHonorarios();
+  },
+
+  setBuscaManualRelatorioHonorario(valor) {
+    this.state.relatorioHonorarioBuscaManual = valor || '';
+    this._renderModalRelatorioHonorarios();
+  },
+
+  moverItemOrdemManualHonorario(chave, direcao) {
+    const db = window.zgestorDB;
+    const comp = this.state.competencia;
+    const listaComp = (db.data.honorarios || []).filter(h => h.competencia === comp);
+    const chavesAtuais = [...new Set(listaComp.map(h => h.empresa_id || h.id))];
+    let ordem = Array.isArray(this.state.relatorioHonorarioOrdemManual) ? [...this.state.relatorioHonorarioOrdemManual] : [];
+    ordem = ordem.filter(k => chavesAtuais.includes(k));
+    chavesAtuais.forEach(k => { if (!ordem.includes(k)) ordem.push(k); });
+
+    const idx = ordem.indexOf(chave);
+    if (idx === -1) return;
+    if (direcao === 'TOP' && idx > 0) {
+      ordem.splice(idx, 1);
+      ordem.unshift(chave);
+    } else if (direcao === 'UP' && idx > 0) {
+      [ordem[idx - 1], ordem[idx]] = [ordem[idx], ordem[idx - 1]];
+    } else if (direcao === 'DOWN' && idx < ordem.length - 1) {
+      [ordem[idx + 1], ordem[idx]] = [ordem[idx], ordem[idx + 1]];
+    }
+    this.state.relatorioHonorarioOrdemManual = ordem;
+    try { localStorage.setItem('zgestor_rel_hon_ordem_custom', JSON.stringify(ordem)); } catch (_) {}
+    this._renderModalRelatorioHonorarios();
+  },
+
+  emitirRelatorioHonorariosConfirmado() {
+    this.closeModal();
+    window.ZGestorReports.emitirRelatorioAba('honorarios', this.state);
+  },
+
+  _renderModalRelatorioHonorarios() {
+    const modal = document.getElementById('modal-root');
+    if (!modal) return;
+    const db = window.zgestorDB;
+    const V = window.ZGestorViews;
+    const comp = this.state.competencia;
+    const ordem = this.state.relatorioHonorarioOrdem || 'ALFABETICA';
+    const criterioCustom = this.state.relatorioHonorarioCriterioCustom || 'SALDO_ABERTO_DESC';
+    const busca = (this.state.relatorioHonorarioBuscaManual || '').trim().toLowerCase();
+
+    const listaComp = (db.data.honorarios || []).filter(h => h.competencia === comp);
+    const chavesAtuais = [...new Set(listaComp.map(h => h.empresa_id || h.id))];
+    let ordemManual = Array.isArray(this.state.relatorioHonorarioOrdemManual) ? [...this.state.relatorioHonorarioOrdemManual] : [];
+    ordemManual = ordemManual.filter(k => chavesAtuais.includes(k));
+    chavesAtuais.forEach(k => { if (!ordemManual.includes(k)) ordemManual.push(k); });
+    this.state.relatorioHonorarioOrdemManual = ordemManual;
+
+    const itensManual = ordemManual.map((chave, idx) => {
+      const h = listaComp.find(x => (x.empresa_id || x.id) === chave);
+      if (!h) return null;
+      const emp = db.obterEmpresaSegura ? db.obterEmpresaSegura(h.empresa_id, h) : db.data.empresas.find(e => e.id === h.empresa_id);
+      const nome = V.nomeEmp ? V.nomeEmp(emp, { comCodigo: true, fallbackObj: h }) : (emp ? emp.razao_social : (h.nome_cliente || '—'));
+      return { chave, idx, nome };
+    }).filter(Boolean).filter(it => !busca || it.nome.toLowerCase().includes(busca));
+
+    modal.innerHTML = `
+      <div class="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl max-w-lg w-full p-5 shadow-2xl border border-slate-200 max-h-[92vh] overflow-y-auto space-y-4 text-xs">
+          <div class="flex items-center justify-between pb-3 border-b border-slate-200">
+            <div>
+              <h3 class="text-base font-bold text-slate-900">Emitir Relatório Financeiro de Honorários</h3>
+              <p class="text-[11px] text-slate-500">Competência ${comp} • Escolha a ordenação de emissão do relatório</p>
+            </div>
+            <button type="button" onclick="ZGestorApp.closeModal()" class="text-slate-400 hover:text-slate-600 text-xl font-bold cursor-pointer">×</button>
+          </div>
+
+          <div class="space-y-2">
+            <label class="flex items-start gap-2.5 p-3 rounded-xl border cursor-pointer transition ${ordem === 'ALFABETICA' ? 'bg-indigo-50 border-indigo-400' : 'bg-slate-50 border-slate-200 hover:border-indigo-300'}">
+              <input type="radio" name="rel-hon-ordem" value="ALFABETICA" ${ordem === 'ALFABETICA' ? 'checked' : ''} onchange="ZGestorApp.setOrdemRelatorioHonorario('ALFABETICA')" class="mt-0.5 accent-indigo-600" />
+              <div>
+                <div class="font-bold text-slate-900">Ordem Alfabética (A → Z)</div>
+                <div class="text-[11px] text-slate-500">Ordena pelo nome / razão social do cliente, ignorando o número do código na frente.</div>
+              </div>
+            </label>
+
+            <label class="flex items-start gap-2.5 p-3 rounded-xl border cursor-pointer transition ${ordem === 'ID_CLIENTE' ? 'bg-indigo-50 border-indigo-400' : 'bg-slate-50 border-slate-200 hover:border-indigo-300'}">
+              <input type="radio" name="rel-hon-ordem" value="ID_CLIENTE" ${ordem === 'ID_CLIENTE' ? 'checked' : ''} onchange="ZGestorApp.setOrdemRelatorioHonorario('ID_CLIENTE')" class="mt-0.5 accent-indigo-600" />
+              <div>
+                <div class="font-bold text-slate-900">Ordem por Nº de ID do Cliente (Crescente)</div>
+                <div class="text-[11px] text-slate-500">Ordena numericamente pelo código interno do cliente (ex: 7, 30, 101, 111...).</div>
+              </div>
+            </label>
+
+            <label class="flex items-start gap-2.5 p-3 rounded-xl border cursor-pointer transition ${ordem === 'PERSONALIZADA' ? 'bg-purple-50 border-purple-400' : 'bg-slate-50 border-slate-200 hover:border-purple-300'}">
+              <input type="radio" name="rel-hon-ordem" value="PERSONALIZADA" ${ordem === 'PERSONALIZADA' ? 'checked' : ''} onchange="ZGestorApp.setOrdemRelatorioHonorario('PERSONALIZADA')" class="mt-0.5 accent-purple-600" />
+              <div class="flex-1">
+                <div class="font-bold text-slate-900">Ordem Personalizada</div>
+                <div class="text-[11px] text-slate-500">Escolha um critério financeiro ou defina manualmente a sequência exata dos clientes.</div>
+              </div>
+            </label>
+          </div>
+
+          ${ordem === 'PERSONALIZADA' ? `
+            <div class="p-3.5 rounded-xl bg-purple-50/50 border border-purple-200 space-y-3">
+              <div>
+                <label class="block font-bold text-slate-800 mb-1">Critério da Ordem Personalizada:</label>
+                <select onchange="ZGestorApp.setCriterioCustomRelatorioHonorario(this.value)" class="w-full rounded-xl border border-slate-300 px-3 py-2 bg-white text-xs font-semibold">
+                  <option value="SALDO_ABERTO_DESC" ${criterioCustom === 'SALDO_ABERTO_DESC' ? 'selected' : ''}>Maior Saldo em Aberto / Atrasados primeiro</option>
+                  <option value="VENCIMENTO_ASC" ${criterioCustom === 'VENCIMENTO_ASC' ? 'selected' : ''}>Data de Vencimento (mais próximo primeiro)</option>
+                  <option value="VALOR_MENSAL_DESC" ${criterioCustom === 'VALOR_MENSAL_DESC' ? 'selected' : ''}>Maior Valor Mensal primeiro</option>
+                  <option value="MANUAL" ${criterioCustom === 'MANUAL' ? 'selected' : ''}>Ordem Manual Personalizada (reordenar clientes)</option>
+                </select>
+              </div>
+
+              ${criterioCustom === 'MANUAL' ? `
+                <div class="space-y-2">
+                  <input
+                    type="text"
+                    value="${escapeHtml(this.state.relatorioHonorarioBuscaManual || '')}"
+                    oninput="ZGestorApp.setBuscaManualRelatorioHonorario(this.value)"
+                    placeholder="Buscar cliente para mover..."
+                    class="w-full rounded-xl border border-slate-300 px-3 py-1.5 text-xs"
+                  />
+                  <div class="max-h-52 overflow-y-auto divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white">
+                    ${itensManual.map(it => `
+                      <div class="px-3 py-2 flex items-center justify-between gap-2">
+                        <span class="truncate font-semibold text-slate-800"><span class="font-mono text-slate-400 mr-1">${it.idx + 1}.</span>${escapeHtml(it.nome)}</span>
+                        <div class="inline-flex items-center gap-1 shrink-0">
+                          <button type="button" onclick="ZGestorApp.moverItemOrdemManualHonorario('${it.chave}', 'TOP')" class="px-1.5 py-0.5 rounded bg-slate-100 hover:bg-purple-100 text-[10px] font-bold cursor-pointer" title="Enviar para o topo">Topo</button>
+                          <button type="button" onclick="ZGestorApp.moverItemOrdemManualHonorario('${it.chave}', 'UP')" class="px-1.5 py-0.5 rounded bg-slate-100 hover:bg-purple-100 text-[10px] font-bold cursor-pointer" title="Subir">↑</button>
+                          <button type="button" onclick="ZGestorApp.moverItemOrdemManualHonorario('${it.chave}', 'DOWN')" class="px-1.5 py-0.5 rounded bg-slate-100 hover:bg-purple-100 text-[10px] font-bold cursor-pointer" title="Descer">↓</button>
+                        </div>
+                      </div>
+                    `).join('') || '<div class="p-3 text-center text-slate-400">Nenhum cliente encontrado.</div>'}
+                  </div>
+                </div>
+              ` : ''}
+            </div>
+          ` : ''}
+
+          <div class="flex items-center justify-end gap-2 pt-3 border-t border-slate-200">
+            <button type="button" onclick="ZGestorApp.closeModal()" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold cursor-pointer">Cancelar</button>
+            <button type="button" onclick="ZGestorApp.emitirRelatorioHonorariosConfirmado()" class="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold cursor-pointer">
+              Emitir Relatório Financeiro →
+            </button>
+          </div>
+        </div>
+      </div>
+    `;
+  },
+
   openModalRelatorioNFSe(competencia) {
     const comp = competencia || this.state.competencia;
     this._nfseModalState = {

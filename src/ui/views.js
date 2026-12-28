@@ -5642,7 +5642,7 @@ window.ZGestorViews = {
             <button onclick="ZGestorReports.imprimirLoteRecibosPixMes('${comp}', ${temFiltroHonAtivo ? JSON.stringify(listaHon.map(h => h.id)).replace(/"/g, "'") : 'null'})" class="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs flex items-center gap-1.5 shadow-sm cursor-pointer">
               <i data-lucide="printer" class="w-3.5 h-3.5"></i> ${temFiltroHonAtivo ? `Imprimir Recibos Filtrados (${comp})` : `Imprimir Todos Recibos PIX (${comp})`}
             </button>
-            <button onclick="ZGestorReports.emitirRelatorioAba('honorarios', ZGestorApp.state)" class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-900 text-white font-semibold text-xs flex items-center gap-1.5 shadow-sm">
+            <button onclick="ZGestorApp.openModalRelatorioHonorarios()" class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-900 text-white font-semibold text-xs flex items-center gap-1.5 shadow-sm cursor-pointer">
               <i data-lucide="file-text" class="w-3.5 h-3.5"></i> Relatório Financeiro
             </button>
             <button onclick="ZGestorApp.openModalHonorarioAvulso()" class="px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs flex items-center gap-1.5 shadow-sm cursor-pointer" title="Lançar recibo ou cobrança avulsa para empresa pendente/cadastrada ou cliente avulso">
@@ -6577,7 +6577,7 @@ window.ZGestorViews = {
           <div class="zg-auth-footer mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-400">
             <span>ZGestor Enterprise PWA</span>
             <span class="zg-auth-version inline-flex items-center gap-1 font-mono font-semibold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
-              <span class="zg-auth-dot w-1.5 h-1.5 rounded-full bg-emerald-500" style="width:6px;height:6px;"></span> ${window.ZGESTOR_VERSION || 'v1.5.30'}
+              <span class="zg-auth-dot w-1.5 h-1.5 rounded-full bg-emerald-500" style="width:6px;height:6px;"></span> ${window.ZGESTOR_VERSION || 'v1.5.31'}
             </span>
           </div>
         </div>

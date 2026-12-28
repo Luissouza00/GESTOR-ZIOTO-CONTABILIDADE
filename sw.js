@@ -1,5 +1,5 @@
 // ZGESTOR - Service Worker PWA (Instalação e Suporte Mobile Offline)
-const CACHE_NAME = 'zgestor-pwa-v1.5.30';
+const CACHE_NAME = 'zgestor-pwa-v1.5.31';
 const STATIC_ASSETS = [
   './',
   './index.html',
