@@ -1139,7 +1139,7 @@ window.ZGestorApp = {
     const toggleBtnEl = document.getElementById('sidebar-toggle-btn');
     const versionEl = document.getElementById('sidebar-system-version');
     const versionCollapsedEl = document.getElementById('sidebar-collapsed-version');
-    const versaoAtual = window.ZGESTOR_VERSION || 'v1.5.29';
+    const versaoAtual = window.ZGESTOR_VERSION || 'v1.5.30';
 
     if (versionEl) versionEl.textContent = versaoAtual;
     if (versionCollapsedEl) {
@@ -1604,7 +1604,7 @@ window.ZGestorApp = {
             <span>${this.state.temaEscuro ? '☀️ Modo Claro' : '🌙 Modo Escuro'}</span>
           </button>
           <span class="hidden lg:inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-100 text-slate-600 border border-slate-200 font-mono font-bold text-[10.5px]" title="Versão ativa do ZGestor">
-            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> ${window.ZGESTOR_VERSION || 'v1.5.29'}
+            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> ${window.ZGESTOR_VERSION || 'v1.5.30'}
           </span>
         </div>
 
@@ -4514,14 +4514,16 @@ window.ZGestorApp = {
                 </div>
               </div>
 
-              <!-- STATUS INICIAL COM LARGURA AMPLIADA E ESCOLHA DE MODELO DE CHECKLIST -->
+              <!-- STATUS INICIAL COM LARGURA AMPLIADA E ESCOLHA DE MODELO DE CHECKLIST / BAIXA -->
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2.5 border-t border-slate-200/80">
                 <div>
-                  <label class="block font-bold text-slate-800 mb-1">Status Inicial da Empresa *</label>
+                  <label class="block font-bold text-slate-800 mb-1">Status / Situação da Empresa *</label>
                   <select id="f-emp-status" onchange="ZGestorApp.aoMudarStatusInicialEmpresa(this.value)" class="w-full rounded-xl border border-slate-300 px-3 py-2 bg-white text-xs font-semibold focus:ring-2 focus:ring-indigo-500">
                     <option value="EM_ONBOARDING" ${d.status === 'EM_ONBOARDING' ? 'selected' : ''}>Em Onboarding (Novo Cliente)</option>
                     <option value="ATIVA" ${d.status === 'ATIVA' ? 'selected' : ''}>Ativa na Carteira</option>
                     <option value="SUSPENSA" ${d.status === 'SUSPENSA' ? 'selected' : ''}>Suspensa / Inativa</option>
+                    <option value="BAIXADA" ${d.status === 'BAIXADA' ? 'selected' : ''}>Baixada (CNPJ Encerrado)</option>
+                    <option value="CONTRATO_ENCERRADO" ${d.status === 'CONTRATO_ENCERRADO' ? 'selected' : ''}>Encerrou Contrato com o Escritório</option>
                   </select>
                 </div>
                 <div id="box-modelo-onboarding" class="${d.status === 'EM_ONBOARDING' ? '' : 'hidden'}">
@@ -4530,6 +4532,23 @@ window.ZGestorApp = {
                     <option value="ABERTURA_EMPRESA" ${d.modelo_onboarding === 'ABERTURA_EMPRESA' ? 'selected' : ''}>🚀 Abertura de Empresa (Viabilidade, Junta, CNPJ, Inscrições)</option>
                     <option value="TROCA_CONTABILIDADE" ${d.modelo_onboarding === 'TROCA_CONTABILIDADE' ? 'selected' : ''}>🔄 Troca de Contabilidade (CRCTransf, Procurações, Balancete)</option>
                   </select>
+                </div>
+              </div>
+
+              <!-- BLOCO DE BAIXA / ENCERRAMENTO DE CONTRATO -->
+              <div id="box-baixa-encerramento" class="${['BAIXADA', 'CONTRATO_ENCERRADO', 'SUSPENSA'].includes(d.status) ? '' : 'hidden'} p-3.5 rounded-xl bg-rose-50/50 border border-rose-200 space-y-2.5">
+                <div class="text-[11px] font-bold text-rose-800">
+                  Encerramento / Inativação na Carteira — A partir da data informada a empresa fica inativa e não gera mais tarefas, guias, parcelamentos ou honorários.
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label class="block font-bold text-slate-800 mb-1">Data da Baixa / Encerramento *</label>
+                    <input id="f-emp-data-baixa" type="date" value="${d.data_baixa || ''}" class="w-full rounded-xl border border-slate-300 px-3 py-2 bg-white text-xs font-semibold" />
+                  </div>
+                  <div>
+                    <label class="block font-bold text-slate-800 mb-1">Motivo / Observação (Opcional)</label>
+                    <input id="f-emp-motivo-baixa" type="text" value="${escapeHtml(d.motivo_baixa || '')}" placeholder="Ex: Baixa na RFB / Distrato / Troca de contador" class="w-full rounded-xl border border-slate-300 px-3 py-2 bg-white text-xs" />
+                  </div>
                 </div>
               </div>
 
@@ -4720,6 +4739,14 @@ window.ZGestorApp = {
         box.classList.add('hidden');
       }
     }
+    const boxBaixa = document.getElementById('box-baixa-encerramento');
+    if (boxBaixa) {
+      if (['BAIXADA', 'CONTRATO_ENCERRADO', 'SUSPENSA'].includes(status)) {
+        boxBaixa.classList.remove('hidden');
+      } else {
+        boxBaixa.classList.add('hidden');
+      }
+    }
   },
 
   async buscarDadosCNPJ() {
@@ -4840,6 +4867,12 @@ window.ZGestorApp = {
       validade_certificado: (document.getElementById('f-emp-val-cert')?.value || '').trim(),
       canal_pagamento_padrao: document.getElementById('f-emp-canal-pix')?.value || 'PIX_PRINCIPAL',
       status: document.getElementById('f-emp-status').value,
+      data_baixa: ['BAIXADA', 'CONTRATO_ENCERRADO', 'SUSPENSA'].includes(document.getElementById('f-emp-status').value)
+        ? (document.getElementById('f-emp-data-baixa')?.value || '').trim()
+        : '',
+      motivo_baixa: ['BAIXADA', 'CONTRATO_ENCERRADO', 'SUSPENSA'].includes(document.getElementById('f-emp-status').value)
+        ? (document.getElementById('f-emp-motivo-baixa')?.value || '').trim()
+        : '',
       modelo_onboarding: document.getElementById('f-emp-modelo-onboarding')?.value || 'ABERTURA_EMPRESA',
       possui_pro_labore: document.getElementById('f-emp-prolabore').checked,
       possui_funcionarios: document.getElementById('f-emp-func').checked,
@@ -4853,6 +4886,10 @@ window.ZGestorApp = {
       },
       observacoes: document.getElementById('f-emp-obs').value.trim()
     };
+    if ((dados.status === 'BAIXADA' || dados.status === 'CONTRATO_ENCERRADO') && !dados.data_baixa) {
+      this.showToast('Informe a data da baixa ou encerramento do contrato.', 'warning');
+      return;
+    }
     if (dados.email) {
       const chk = window.zgestorDB.validarEmailReal(dados.email);
       if (!chk.valido) {
@@ -5968,7 +6005,7 @@ window.ZGestorApp = {
 
   async importarPDFCadastro(modulo) {
     try {
-      const { abrirImportacao } = await import('./lib/importarDocumento.mjs?v=1.5.29');
+      const { abrirImportacao } = await import('./lib/importarDocumento.mjs?v=1.5.30');
       abrirImportacao(modulo);
     } catch (err) {
       this.showToast('Não foi possível abrir o leitor de PDFs. Recarregue a página e tente novamente.', 'error');

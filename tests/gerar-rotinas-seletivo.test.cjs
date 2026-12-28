@@ -319,3 +319,30 @@ test('guia de parcelamento so aparece no Controle de Guias quando marcada como E
   db.atualizarStatusGuiaParcelamento('pg-1', 'PENDENTE_EMISSAO');
   assert.equal(db.data.guias_impostos.length, 0);
 });
+
+test('empresa baixada ou contrato encerrado nao gera tarefas nem honorarios a partir da data da baixa', () => {
+  const db = createDbFixture();
+  db.data.empresas.push({
+    id: 'emp-baixa',
+    codigo_interno: '999',
+    razao_social: 'EMPRESA ENCERRADA LTDA',
+    nome_fantasia: 'EMPRESA ENCERRADA',
+    cnpj: '99.999.999/0001-99',
+    regime_tributario: 'Simples Nacional',
+    status: 'BAIXADA',
+    data_baixa: '2026-11-10',
+    motivo_baixa: 'Baixa na Receita Federal',
+    valor_honorario_padrao: 800
+  });
+
+  // Antes da data/mes da baixa (10/2026) ainda permite
+  assert.equal(db.empresaSuspensa('emp-baixa', '10/2026'), false);
+  // A partir do mes da baixa (11/2026 e 12/2026) fica inativa e nao gera nada
+  assert.equal(db.empresaSuspensa('emp-baixa', '11/2026'), true);
+  assert.equal(db.empresaSuspensa('emp-baixa', '12/2026'), true);
+
+  const criadasNov = db.gerarTarefasCompetencia('11/2026', 'emp-baixa');
+  assert.equal(criadasNov, 0);
+  const honNov = db.gerarHonorariosCompetencia('11/2026', { empresaIds: ['emp-baixa'] });
+  assert.equal(honNov, 0);
+});

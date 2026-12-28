@@ -5223,11 +5223,21 @@ window.ZGestorViews = {
                     ` : ''}
                     <td class="py-3 px-3 text-right zg-sticky-right">
                       <div class="flex flex-col items-end gap-1">
-                        <span class="inline-flex items-center justify-center px-2 py-0.5 rounded-full text-[10px] font-bold whitespace-nowrap min-w-[85px] text-center ${e.status === 'ATIVA' ? 'bg-emerald-100 text-emerald-800' :
-          e.status === 'EM_ONBOARDING' ? 'bg-amber-100 text-amber-800' : 'bg-slate-200 text-slate-700'
-        }">
-                          ${e.status === 'EM_ONBOARDING' ? 'EM ONBOARDING' : e.status}
+                        <span class="inline-flex items-center justify-center px-2 py-0.5 rounded-full text-[10px] font-bold whitespace-nowrap min-w-[85px] text-center ${
+                          e.status === 'ATIVA' ? 'bg-emerald-100 text-emerald-800'
+                          : e.status === 'EM_ONBOARDING' ? 'bg-amber-100 text-amber-800'
+                          : (e.status === 'BAIXADA' || e.status === 'CONTRATO_ENCERRADO') ? 'bg-rose-100 text-rose-800 border border-rose-200'
+                          : 'bg-slate-200 text-slate-700'
+                        }">
+                          ${e.status === 'EM_ONBOARDING'
+                            ? 'EM ONBOARDING'
+                            : e.status === 'BAIXADA'
+                              ? `BAIXADA${e.data_baixa ? ` (${this.formatDate(e.data_baixa)})` : ''}`
+                              : e.status === 'CONTRATO_ENCERRADO'
+                                ? `CONTRATO ENCERRADO${e.data_baixa ? ` (${this.formatDate(e.data_baixa)})` : ''}`
+                                : e.status}
                         </span>
+                        ${(e.status === 'BAIXADA' || e.status === 'CONTRATO_ENCERRADO') && e.motivo_baixa ? `<div class="text-[10px] text-slate-500 max-w-[180px] truncate" title="${this.escapeHtml(e.motivo_baixa)}">${this.escapeHtml(e.motivo_baixa)}</div>` : ''}
                         <div class="inline-flex items-center gap-1 mt-1">
                           <button onclick="ZGestorApp.selecionarEmpresaCentral('${e.id}'); ZGestorApp.navigate('central_cliente')" class="px-2 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[11px] font-semibold whitespace-nowrap" title="Abrir Portal do Cliente">
                             Portal
@@ -6567,7 +6577,7 @@ window.ZGestorViews = {
           <div class="zg-auth-footer mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-400">
             <span>ZGestor Enterprise PWA</span>
             <span class="zg-auth-version inline-flex items-center gap-1 font-mono font-semibold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
-              <span class="zg-auth-dot w-1.5 h-1.5 rounded-full bg-emerald-500" style="width:6px;height:6px;"></span> ${window.ZGESTOR_VERSION || 'v1.5.29'}
+              <span class="zg-auth-dot w-1.5 h-1.5 rounded-full bg-emerald-500" style="width:6px;height:6px;"></span> ${window.ZGESTOR_VERSION || 'v1.5.30'}
             </span>
           </div>
         </div>
