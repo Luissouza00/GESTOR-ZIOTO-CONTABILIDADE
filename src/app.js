@@ -58,6 +58,8 @@ window.ZGestorApp = {
     filtroTarefaCarteira: 'TODOS',
     ordenacaoTarefas: 'ALFABETICA',
     dashboardSomenteMinhas: false,
+    dashboardSetorFiltro: 'TODOS',
+    dashboardRotinaAba: 'tarefas',
     calendarioDiaSelecionado: null,
     filtroGuiaImpostoTipo: 'TODOS',
     filtroGuiaImpostoStatus: 'TODOS',
@@ -1127,7 +1129,7 @@ window.ZGestorApp = {
     const brandLogoEl = document.getElementById('sidebar-brand-logo');
     if (brandTitleEl) brandTitleEl.textContent = esc.marca_titulo || 'ZIOTO';
     if (brandSubEl) brandSubEl.textContent = esc.marca_subtitulo || 'CONTABILIDADE';
-    if (brandLogoEl) brandLogoEl.src = esc.logo_customizada || './assets/logo-contabil.svg';
+    if (brandLogoEl) brandLogoEl.src = esc.logo_customizada || './assets/icone-zioto.png';
 
     // Ajusta a largura e classes visuais da Sidebar em todas as telas desktop (md, lg e xl)
     const sidebarEl = document.getElementById('main-sidebar');
@@ -1137,7 +1139,7 @@ window.ZGestorApp = {
     const toggleBtnEl = document.getElementById('sidebar-toggle-btn');
     const versionEl = document.getElementById('sidebar-system-version');
     const versionCollapsedEl = document.getElementById('sidebar-collapsed-version');
-    const versaoAtual = window.ZGESTOR_VERSION || 'v1.5.28';
+    const versaoAtual = window.ZGESTOR_VERSION || 'v1.5.29';
 
     if (versionEl) versionEl.textContent = versaoAtual;
     if (versionCollapsedEl) {
@@ -1602,7 +1604,7 @@ window.ZGestorApp = {
             <span>${this.state.temaEscuro ? '☀️ Modo Claro' : '🌙 Modo Escuro'}</span>
           </button>
           <span class="hidden lg:inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-100 text-slate-600 border border-slate-200 font-mono font-bold text-[10.5px]" title="Versão ativa do ZGestor">
-            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> ${window.ZGESTOR_VERSION || 'v1.5.28'}
+            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> ${window.ZGESTOR_VERSION || 'v1.5.29'}
           </span>
         </div>
 
@@ -1785,6 +1787,16 @@ window.ZGestorApp = {
 
   toggleDashboardMinhasObrigacoes() {
     this.state.dashboardSomenteMinhas = !Boolean(this.state.dashboardSomenteMinhas);
+    this.renderContentOnly();
+  },
+
+  setDashboardSetorFiltro(setor) {
+    this.state.dashboardSetorFiltro = setor || 'TODOS';
+    this.renderContentOnly();
+  },
+
+  setDashboardRotinaAba(aba) {
+    this.state.dashboardRotinaAba = aba === 'guias' ? 'guias' : 'tarefas';
     this.renderContentOnly();
   },
 
@@ -5956,7 +5968,7 @@ window.ZGestorApp = {
 
   async importarPDFCadastro(modulo) {
     try {
-      const { abrirImportacao } = await import('./lib/importarDocumento.mjs?v=1.5.28');
+      const { abrirImportacao } = await import('./lib/importarDocumento.mjs?v=1.5.29');
       abrirImportacao(modulo);
     } catch (err) {
       this.showToast('Não foi possível abrir o leitor de PDFs. Recarregue a página e tente novamente.', 'error');

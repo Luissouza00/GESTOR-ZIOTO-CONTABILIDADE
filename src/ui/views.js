@@ -350,6 +350,17 @@ window.ZGestorViews = {
     const canSeeHon = db.canAccessModule('honorarios', user);
     const hoje = new Date().toISOString().slice(0, 10);
     const somenteMinhas = Boolean(appState.dashboardSomenteMinhas);
+    const depts = ['FISCAL', 'CONTABIL', 'PESSOAL', 'FINANCEIRO', 'SOCIETARIO'];
+    const deptNomes = {
+      FISCAL: 'Fiscal',
+      CONTABIL: 'Contábil',
+      PESSOAL: 'Pessoal/DP',
+      FINANCEIRO: 'Financeiro',
+      SOCIETARIO: 'Societário'
+    };
+    const setorFiltroRaw = appState.dashboardSetorFiltro || 'TODOS';
+    const setorFiltro = depts.includes(setorFiltroRaw) ? setorFiltroRaw : 'TODOS';
+    const rotinaAba = appState.dashboardRotinaAba === 'guias' ? 'guias' : 'tarefas';
 
     db.sincronizarSaldosAnterioresHonorarios(comp);
     db.sincronizarPendenciasParcelamento(comp);
@@ -364,14 +375,29 @@ window.ZGestorViews = {
     const tarefasVisiveis = somenteMinhas
       ? todasTarefasComp.filter(t => db.tarefaPertenceAoUsuario(t, user))
       : todasTarefasComp;
-    const tarefasEntreguesPrazo = tarefasVisiveis.filter(t => t.data_entrega && t.data_entrega <= t.prazo_entrega);
-    const tarefasEntreguesAtraso = tarefasVisiveis.filter(t => t.data_entrega && t.data_entrega > t.prazo_entrega);
-    const tarefasPendentes = tarefasVisiveis.filter(t => !t.data_entrega);
+    const tarefasFiltradasSetor = setorFiltro === 'TODOS'
+      ? tarefasVisiveis
+      : tarefasVisiveis.filter(t => t.departamento === setorFiltro);
+
+    const tarefasEntreguesPrazo = tarefasFiltradasSetor.filter(t => t.data_entrega && t.data_entrega <= t.prazo_entrega);
+    const tarefasEntreguesAtraso = tarefasFiltradasSetor.filter(t => t.data_entrega && t.data_entrega > t.prazo_entrega);
+    const tarefasConcluidasQtd = tarefasEntreguesPrazo.length + tarefasEntreguesAtraso.length;
+    const tarefasPerc = tarefasFiltradasSetor.length > 0 ? Math.round((tarefasConcluidasQtd / tarefasFiltradasSetor.length) * 100) : 0;
+    const tarefasPendentes = tarefasFiltradasSetor.filter(t => !t.data_entrega);
     const tarefasVencidas = tarefasPendentes.filter(t => t.prazo_entrega < hoje);
 
     const statusGuiaEnviadaOuArquivada = ['IMPRESSA_OFFICE_BOY', 'ENVIADA_WHATSAPP', 'ENVIADA_EMAIL', 'ARQUIVADA_ASSINADA', 'ENVIADA_CLIENTE', 'VISUALIZADA_CLIENTE'];
     const guiasImpostosComp = db.getGuiasImpostos(comp);
-    const guiasImpostosEnviadas = guiasImpostosComp.filter(g => statusGuiaEnviadaOuArquivada.includes(g.status_envio));
+    const guiasComSetorConfiavel = guiasImpostosComp.filter(g => Boolean(g.departamento && depts.includes(g.departamento)));
+    const guiasSuportamFiltroSetor = guiasImpostosComp.length === 0 || guiasComSetorConfiavel.length > 0;
+    const guiasFiltradas = (setorFiltro !== 'TODOS' && guiasComSetorConfiavel.length > 0)
+      ? guiasImpostosComp.filter(g => g.departamento === setorFiltro)
+      : guiasImpostosComp;
+    const guiasEnviadas = guiasFiltradas.filter(g => statusGuiaEnviadaOuArquivada.includes(g.status_envio));
+    const guiasPendentes = guiasFiltradas.filter(g => !statusGuiaEnviadaOuArquivada.includes(g.status_envio));
+    const guiasPendGeracao = guiasPendentes.filter(g => g.status_envio === 'PENDENTE_GERACAO');
+    const guiasPendEnvio = guiasPendentes.filter(g => g.status_envio !== 'PENDENTE_GERACAO');
+    const guiasPerc = guiasFiltradas.length > 0 ? Math.round((guiasEnviadas.length / guiasFiltradas.length) * 100) : 0;
 
     const guiasComp = db.data.parcelamento_guias.filter(g => g.competencia === comp);
     const guiasEnviadasParc = guiasComp.filter(g => statusGuiaEnviadaOuArquivada.includes(g.status_guia) || statusGuiaEnviadaOuArquivada.includes(g.status_envio_protocolo) || g.arquivada_digital);
@@ -389,16 +415,43 @@ window.ZGestorViews = {
     const totalHonPago = honComp.reduce((s, h) => s + Number(h.valor_pago), 0);
     const totalHonAberto = honComp.reduce((s, h) => s + Number(h.saldo_aberto), 0);
 
-    const depts = ['FISCAL', 'CONTABIL', 'PESSOAL', 'FINANCEIRO', 'SOCIETARIO'];
     const deptStats = depts.map(d => {
       const todas = tarefasVisiveis.filter(t => t.departamento === d);
       const concluidas = todas.filter(t => Boolean(t.data_entrega));
       const perc = todas.length > 0 ? Math.round((concluidas.length / todas.length) * 100) : 0;
-      return { id: d, total: todas.length, concluidas: concluidas.length, perc };
+      return { id: d, nome: deptNomes[d] || d, total: todas.length, concluidas: concluidas.length, perc };
     });
 
     const chamadosAguardando = (db.data.central_cliente_registros || []).filter(r => r.status === 'PENDENTE' || r.status === 'EM_ANDAMENTO');
     const chamadosNovos = (db.data.central_cliente_registros || []).filter(r => r.status === 'PENDENTE');
+
+    const proximosPrazosOrdenados = [...tarefasPendentes].sort((a, b) => (a.prazo_entrega || '').localeCompare(b.prazo_entrega || ''));
+    const proximosPrazosExibidos = proximosPrazosOrdenados.slice(0, 8);
+
+    const guiasOrdenadas = [...guiasFiltradas].sort((a, b) => {
+      const prio = (g) => {
+        if (g.status_envio === 'PENDENTE_GERACAO') return 0;
+        if (!statusGuiaEnviadaOuArquivada.includes(g.status_envio)) return 1;
+        return 2;
+      };
+      const pa = prio(a);
+      const pb = prio(b);
+      if (pa !== pb) return pa - pb;
+      return String(a.data_vencimento || '').localeCompare(String(b.data_vencimento || ''));
+    });
+    const guiasExibidas = guiasOrdenadas.slice(0, 10);
+
+    const statusGuiaResumoBadge = (st) => {
+      if (st === 'PENDENTE_GERACAO') return '<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200">Pendente Geração</span>';
+      if (st === 'GERADA_AGUARDANDO_ENVIO' || st === 'PENDENTE') return '<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200">Pendente Envio</span>';
+      if (st === 'IMPRESSA_OFFICE_BOY') return '<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200">Em Rota (Office Boy)</span>';
+      if (st === 'ENVIADA_WHATSAPP') return '<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">Enviada WhatsApp</span>';
+      if (st === 'ENVIADA_EMAIL') return '<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">Enviada E-mail</span>';
+      if (st === 'ARQUIVADA_ASSINADA') return '<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-teal-50 text-teal-800 border border-teal-200">Arquivada</span>';
+      return '<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200">Enviada</span>';
+    };
+
+    const labelSetorAtivo = setorFiltro === 'TODOS' ? 'Todos os setores' : (deptNomes[setorFiltro] || setorFiltro);
 
     return `
       <div class="space-y-5">
@@ -464,19 +517,22 @@ window.ZGestorViews = {
           </div>
         ` : ''}
 
-        <!-- KPIs Principais (Honorários exibido SOMENTE se canSeeHon === true) -->
+        <!-- KPIs Principais: 6 Cards Superiores (Carteira, Tarefas, Guias, Parcelamentos, CNDs, Honorários) -->
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 ${canSeeHon ? 'xl:grid-cols-6' : 'xl:grid-cols-5'} gap-3.5">
-          <!-- Card 1: Empresas & Central do Cliente -->
-          <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm hover:shadow-md transition cursor-pointer" onclick="ZGestorApp.navigate('central_cliente')">
-            <div class="flex items-center justify-between">
-              <span class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Carteira & Central 360°</span>
-              <div class="w-9 h-9 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
-                <i data-lucide="building-2" class="w-4 h-4"></i>
+          <!-- Card 1: Carteira & Central 360° -->
+          <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm hover:shadow-md transition cursor-pointer flex flex-col justify-between" onclick="ZGestorApp.navigate('central_cliente')">
+            <div>
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Carteira & Central 360°</span>
+                <div class="w-8 h-8 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
+                  <i data-lucide="building-2" class="w-4 h-4"></i>
+                </div>
               </div>
-            </div>
-            <div class="mt-2.5 flex items-baseline gap-2">
-              <span class="text-2xl font-extrabold text-slate-900">${db.data.empresas.length}</span>
-              <span class="text-xs font-medium text-slate-500">empresas</span>
+              <div class="mt-2.5 flex items-baseline gap-2">
+                <span class="text-2xl font-extrabold text-slate-900">${db.data.empresas.length}</span>
+                <span class="text-xs font-medium text-slate-500">empresas</span>
+              </div>
+              ${setorFiltro !== 'TODOS' ? '<div class="text-[10px] text-slate-400 mt-1">Visão geral do escritório</div>' : ''}
             </div>
             <div class="mt-2.5 flex items-center justify-between text-[11px] pt-2.5 border-t border-slate-100">
               <span class="text-emerald-700 font-semibold">${empresasAtivas.length} Ativas</span>
@@ -484,97 +540,123 @@ window.ZGestorViews = {
             </div>
           </div>
 
-          <!-- Card 2: Chamados do Portal do Cliente (Alerta & Indicador) -->
-          <div class="bg-white rounded-2xl p-4 border ${chamadosNovos.length > 0 ? 'border-amber-300 ring-2 ring-amber-400/20 bg-amber-50/15' : 'border-slate-200'} shadow-sm hover:shadow-md transition cursor-pointer" onclick="ZGestorApp.state.subTabCentralCliente = 'solicitacoes_portal'; ZGestorApp.navigate('central_cliente')">
-            <div class="flex items-center justify-between">
-              <span class="text-[11px] font-bold uppercase tracking-wider ${chamadosNovos.length > 0 ? 'text-amber-800 font-extrabold' : 'text-slate-500'}">Chamados do Portal</span>
-              <div class="w-9 h-9 rounded-xl ${chamadosNovos.length > 0 ? 'bg-amber-500 text-white' : 'bg-slate-100 text-slate-600'} flex items-center justify-center relative">
-                <i data-lucide="message-square" class="w-4 h-4"></i>
-                ${chamadosNovos.length > 0 ? `<span class="absolute -top-1 -right-1 w-2.5 h-2.5 bg-rose-500 rounded-full border-2 border-white animate-ping"></span><span class="absolute -top-1 -right-1 w-2.5 h-2.5 bg-rose-500 rounded-full border-2 border-white"></span>` : ''}
+          <!-- Card 2: Tarefas (Independente) -->
+          <div class="bg-white rounded-2xl p-4 border ${setorFiltro !== 'TODOS' ? 'border-indigo-300 ring-1 ring-indigo-500/15' : 'border-slate-200'} shadow-sm hover:shadow-md transition cursor-pointer flex flex-col justify-between" onclick="ZGestorApp.state.subTabTarefas = 'obrigacoes'; ZGestorApp.navigate('tarefas')">
+            <div>
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-[11px] font-bold uppercase tracking-wider text-indigo-700">Tarefas (${comp})</span>
+                <div class="w-8 h-8 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
+                  <i data-lucide="check-square" class="w-4 h-4"></i>
+                </div>
               </div>
-            </div>
-            <div class="mt-2.5 flex items-baseline gap-2">
-              <span class="text-2xl font-extrabold ${chamadosNovos.length > 0 ? 'text-amber-900' : 'text-slate-900'}">${chamadosNovos.length}</span>
-              <span class="text-xs font-medium text-slate-500">aguardando retorno</span>
-            </div>
-            <div class="mt-2.5 flex items-center justify-between text-[11px] pt-2.5 border-t border-slate-100">
-              <span class="${chamadosAguardando.length > 0 ? 'text-amber-700 font-bold' : 'text-slate-500'}">${chamadosAguardando.length} em aberto</span>
-              <span class="text-indigo-600 font-semibold hover:underline">Ver no Portal →</span>
-            </div>
-          </div>
-
-          <!-- Card 3: Entregas da Competência & Envio de Guias -->
-          <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm hover:shadow-md transition cursor-pointer" onclick="ZGestorApp.navigate('tarefas')">
-            <div class="flex items-center justify-between">
-              <span class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Tarefas & Guias (${comp})</span>
-              <div class="w-9 h-9 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center">
-                <i data-lucide="check-square" class="w-4 h-4"></i>
+              <div class="mt-2 text-xs text-slate-600 leading-snug">
+                <span class="text-xl font-extrabold text-slate-900">${tarefasConcluidasQtd.toLocaleString('pt-BR')}</span>
+                <span class="font-semibold text-slate-600"> de ${tarefasFiltradasSetor.length.toLocaleString('pt-BR')}</span>
+                <span class="block text-[11px] text-slate-500">tarefas concluídas (${tarefasPerc}%)</span>
               </div>
+              <div class="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden mt-2">
+                <div class="h-full bg-indigo-600 rounded-full transition-all duration-300" style="width: ${tarefasPerc}%"></div>
+              </div>
+              ${setorFiltro !== 'TODOS' ? `<div class="text-[10px] font-bold text-indigo-700 mt-1.5">Setor: ${labelSetorAtivo}</div>` : ''}
             </div>
-            <div class="mt-2.5 flex items-baseline gap-2">
-              <span class="text-2xl font-extrabold text-slate-900">${tarefasEntreguesPrazo.length + tarefasEntreguesAtraso.length}/${tarefasVisiveis.length}</span>
-              <span class="text-xs font-medium text-slate-500">tarefas • ${guiasImpostosEnviadas.length}/${guiasImpostosComp.length} guias</span>
-            </div>
-            <div class="mt-2.5 flex items-center justify-between text-[11px] pt-2.5 border-t border-slate-100">
+            <div class="mt-2.5 flex items-center justify-between text-[11px] pt-2 border-t border-slate-100 gap-1">
               <span class="text-emerald-700 font-semibold">${tarefasEntreguesPrazo.length} no prazo</span>
               ${tarefasVencidas.length > 0
-        ? `<span class="px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 font-bold">${tarefasVencidas.length} vencida(s)</span>`
-        : `<span class="text-slate-500">${tarefasPendentes.length} pendentes</span>`}
+                ? `<span class="px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 font-bold">${tarefasVencidas.length} vencida(s)</span>`
+                : `<span class="text-slate-500">${tarefasPendentes.length} pendente(s)</span>`}
             </div>
           </div>
 
-          <!-- Card 3: Guias de Parcelamentos -->
-          <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm hover:shadow-md transition cursor-pointer" onclick="ZGestorApp.navigate('parcelamentos')">
-            <div class="flex items-center justify-between">
-              <span class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Parcelamentos (${comp})</span>
-              <div class="w-9 h-9 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center">
-                <i data-lucide="layers" class="w-4 h-4"></i>
+          <!-- Card 3: Guias (Independente) -->
+          <div class="bg-white rounded-2xl p-4 border ${setorFiltro !== 'TODOS' && guiasSuportamFiltroSetor ? 'border-purple-300 ring-1 ring-purple-500/15' : 'border-slate-200'} shadow-sm hover:shadow-md transition cursor-pointer flex flex-col justify-between" onclick="ZGestorApp.state.subTabTarefas = 'guias_impostos'; ZGestorApp.navigate('tarefas')">
+            <div>
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-[11px] font-bold uppercase tracking-wider text-purple-700">Guias (${comp})</span>
+                <div class="w-8 h-8 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center shrink-0">
+                  <i data-lucide="receipt" class="w-4 h-4"></i>
+                </div>
               </div>
+              <div class="mt-2 text-xs text-slate-600 leading-snug">
+                <span class="text-xl font-extrabold text-slate-900">${guiasEnviadas.length.toLocaleString('pt-BR')}</span>
+                <span class="font-semibold text-slate-600"> de ${guiasFiltradas.length.toLocaleString('pt-BR')}</span>
+                <span class="block text-[11px] text-slate-500">guias enviadas (${guiasPerc}%)</span>
+              </div>
+              <div class="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden mt-2">
+                <div class="h-full bg-purple-600 rounded-full transition-all duration-300" style="width: ${guiasPerc}%"></div>
+              </div>
+              ${setorFiltro !== 'TODOS'
+                ? (guiasSuportamFiltroSetor
+                  ? `<div class="text-[10px] font-bold text-purple-700 mt-1.5">Setor: ${labelSetorAtivo}</div>`
+                  : `<div class="text-[10px] text-slate-500 mt-1.5">Visão geral (guias sem setor)</div>`)
+                : ''}
             </div>
-            <div class="mt-2.5 flex items-baseline gap-2">
-              <span class="text-2xl font-extrabold text-slate-900">${guiasEnviadasParc.length}/${guiasComp.length}</span>
-              <span class="text-xs font-medium text-slate-500">guias enviadas</span>
+            <div class="mt-2.5 flex items-center justify-between text-[11px] pt-2 border-t border-slate-100 gap-1">
+              <span class="text-amber-700 font-semibold">${guiasPendGeracao.length} p/ gerar</span>
+              <span class="${guiasPendEnvio.length > 0 ? 'px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 font-bold' : 'text-slate-500'}">${guiasPendEnvio.length} p/ enviar</span>
+            </div>
+          </div>
+
+          <!-- Card 4: Guias de Parcelamentos -->
+          <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm hover:shadow-md transition cursor-pointer flex flex-col justify-between" onclick="ZGestorApp.navigate('parcelamentos')">
+            <div>
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Parcelamentos (${comp})</span>
+                <div class="w-8 h-8 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
+                  <i data-lucide="layers" class="w-4 h-4"></i>
+                </div>
+              </div>
+              <div class="mt-2.5 flex items-baseline gap-2">
+                <span class="text-2xl font-extrabold text-slate-900">${guiasEnviadasParc.length}/${guiasComp.length}</span>
+                <span class="text-xs font-medium text-slate-500">guias enviadas</span>
+              </div>
+              ${setorFiltro !== 'TODOS' ? '<div class="text-[10px] text-slate-400 mt-1">Visão geral do escritório</div>' : ''}
             </div>
             <div class="mt-2.5 flex items-center justify-between text-[11px] pt-2.5 border-t border-slate-100">
               <span class="text-slate-600 font-semibold">${db.data.parcelamentos.length} acordos</span>
               ${parcelamentosEmAtraso.length > 0
-        ? `<span class="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 font-bold">${parcelamentosEmAtraso.length} em atraso</span>`
-        : `<span class="text-emerald-700 font-semibold">Todos em dia</span>`}
+                ? `<span class="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 font-bold">${parcelamentosEmAtraso.length} em atraso</span>`
+                : `<span class="text-emerald-700 font-semibold">Todos em dia</span>`}
             </div>
           </div>
 
-          <!-- Card 4: Controle de CNDs -->
-          <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm hover:shadow-md transition cursor-pointer" onclick="ZGestorApp.navigate('cnds')">
-            <div class="flex items-center justify-between">
-              <span class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Controle de CNDs</span>
-              <div class="w-9 h-9 rounded-xl bg-teal-50 text-teal-600 flex items-center justify-center">
-                <i data-lucide="file-badge" class="w-4 h-4"></i>
+          <!-- Card 5: Controle de CNDs -->
+          <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm hover:shadow-md transition cursor-pointer flex flex-col justify-between" onclick="ZGestorApp.navigate('cnds')">
+            <div>
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Controle de CNDs</span>
+                <div class="w-8 h-8 rounded-xl bg-teal-50 text-teal-600 flex items-center justify-center shrink-0">
+                  <i data-lucide="file-badge" class="w-4 h-4"></i>
+                </div>
               </div>
-            </div>
-            <div class="mt-2.5 flex items-baseline gap-2">
-              <span class="text-2xl font-extrabold text-slate-900">${cndsVigentes.length}/${cnds.length}</span>
-              <span class="text-xs font-medium text-slate-500">certidões vigentes</span>
+              <div class="mt-2.5 flex items-baseline gap-2">
+                <span class="text-2xl font-extrabold text-slate-900">${cndsVigentes.length}/${cnds.length}</span>
+                <span class="text-xs font-medium text-slate-500">certidões vigentes</span>
+              </div>
+              ${setorFiltro !== 'TODOS' ? '<div class="text-[10px] text-slate-400 mt-1">Visão geral do escritório</div>' : ''}
             </div>
             <div class="mt-2.5 flex items-center justify-between text-[11px] pt-2.5 border-t border-slate-100">
               <span class="text-emerald-700 font-semibold">${cndsVigentes.length} regulares</span>
               ${cndsAlertas.length > 0
-        ? `<span class="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 font-bold">${cndsAlertas.length} alerta(s)/venc.</span>`
-        : `<span class="text-slate-500">Sem pendências</span>`}
+                ? `<span class="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 font-bold">${cndsAlertas.length} alerta(s)/venc.</span>`
+                : `<span class="text-slate-500">Sem pendências</span>`}
             </div>
           </div>
 
-          <!-- Card 5: Honorários (EXIBIDO APENAS PARA QUEM TEM ACESSO!) -->
+          <!-- Card 6: Honorários (EXIBIDO APENAS PARA QUEM TEM ACESSO!) -->
           ${canSeeHon ? `
-            <div class="bg-white rounded-2xl p-4 border border-emerald-200 shadow-sm hover:shadow-md transition cursor-pointer" onclick="ZGestorApp.navigate('honorarios')">
-              <div class="flex items-center justify-between">
-                <span class="text-[11px] font-bold uppercase tracking-wider text-emerald-700">Honorários (${comp})</span>
-                <div class="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
-                  <i data-lucide="wallet" class="w-4 h-4"></i>
+            <div class="bg-white rounded-2xl p-4 border border-emerald-200 shadow-sm hover:shadow-md transition cursor-pointer flex flex-col justify-between" onclick="ZGestorApp.navigate('honorarios')">
+              <div>
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-[11px] font-bold uppercase tracking-wider text-emerald-700">Honorários (${comp})</span>
+                  <div class="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+                    <i data-lucide="wallet" class="w-4 h-4"></i>
+                  </div>
                 </div>
-              </div>
-              <div class="mt-2.5">
-                <div class="text-[11px] text-slate-500">Em Aberto (c/ Mês Ant.):</div>
-                <div class="text-xl font-extrabold text-rose-600">${this.formatCurrency(totalHonAberto)}</div>
+                <div class="mt-2">
+                  <div class="text-[11px] text-slate-500">Em Aberto (c/ Mês Ant.):</div>
+                  <div class="text-xl font-extrabold text-rose-600">${this.formatCurrency(totalHonAberto)}</div>
+                </div>
+                ${setorFiltro !== 'TODOS' ? '<div class="text-[10px] text-slate-400 mt-0.5">Visão geral do escritório</div>' : ''}
               </div>
               <div class="mt-2.5 flex items-center justify-between text-[11px] pt-2.5 border-t border-slate-100">
                 <span class="text-emerald-700 font-semibold">Pago: ${this.formatCurrency(totalHonPago)}</span>
@@ -584,111 +666,270 @@ window.ZGestorViews = {
           ` : ''}
         </div>
 
-        <!-- Progresso por Departamento e Próximos Prazos -->
-        <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
-          <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm lg:col-span-1">
-            <div class="flex items-center justify-between mb-4">
-              <div>
-                <h2 class="text-sm font-bold text-slate-900">Entregas por Departamento</h2>
-                <p class="text-xs text-slate-500">Competência ${comp}</p>
+        <!-- SEÇÃO OPERACIONAL: ROTINA DO ESCRITÓRIO (Filtro por Setor + Alternância Tarefas / Guias + Entregas Compactas) -->
+        <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm space-y-4">
+          <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 pb-3 border-b border-slate-200">
+            <div>
+              <div class="flex items-center gap-2 flex-wrap">
+                <h2 class="text-base font-extrabold text-slate-900">Rotina do escritório — Comp. ${comp}</h2>
+                <span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-purple-100 text-purple-800 border border-purple-200">
+                  Setor: ${labelSetorAtivo}
+                </span>
+                ${somenteMinhas ? '<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-900 border border-amber-300">⭐ Minhas Obrigações</span>' : ''}
               </div>
+              <p class="text-xs text-slate-500 mt-0.5">
+                Filtre por setor para acompanhar as entregas da competência e alterne entre Tarefas e Guias sem sair da Visão Geral.
+              </p>
             </div>
-            <div class="space-y-3.5">
-              ${deptStats.map(st => `
-                <div>
-                  <div class="flex items-center justify-between text-xs mb-1">
-                    <div>${this.deptBadge(st.id)}</div>
-                    <span class="font-bold text-slate-700">${st.concluidas}/${st.total} (${st.perc}%)</span>
-                  </div>
-                  <div class="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
-                    <div class="h-full bg-indigo-600 rounded-full transition-all duration-300" style="width: ${st.perc}%"></div>
-                  </div>
-                </div>
-              `).join('')}
+
+            <!-- Alternância interna: Tarefas | Guias -->
+            <div class="inline-flex items-center p-1 rounded-xl bg-slate-100 border border-slate-200 gap-1 shrink-0 self-start lg:self-auto">
+              <button
+                type="button"
+                onclick="ZGestorApp.setDashboardRotinaAba('tarefas')"
+                class="px-3.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${rotinaAba === 'tarefas' ? 'bg-purple-600 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'}">
+                <i data-lucide="check-square" class="w-3.5 h-3.5"></i>
+                <span>Tarefas (${tarefasPendentes.length})</span>
+              </button>
+              <button
+                type="button"
+                onclick="ZGestorApp.setDashboardRotinaAba('guias')"
+                class="px-3.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${rotinaAba === 'guias' ? 'bg-purple-600 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'}">
+                <i data-lucide="receipt" class="w-3.5 h-3.5"></i>
+                <span>Guias (${guiasPendentes.length} pendentes)</span>
+              </button>
             </div>
           </div>
 
-          <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm lg:col-span-2">
-            <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
-              <div>
-                <h2 class="text-sm font-bold text-slate-900">Próximos Prazos de Entrega — Comp. ${comp}</h2>
-                <p class="text-xs text-slate-500">Tarefas pendentes ordenadas pela data limite no mês seguinte</p>
-              </div>
-              <button onclick="ZGestorApp.openModalTarefa()" class="px-3 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-semibold text-xs flex items-center gap-1">
-                <i data-lucide="plus" class="w-3.5 h-3.5"></i> Nova Tarefa / Solicitação
-              </button>
-            </div>
+          <!-- Filtros de Setor (escopo exclusivo da Visão Geral) -->
+          <div class="flex flex-wrap items-center gap-1.5">
+            <span class="text-[11px] font-bold uppercase tracking-wider text-slate-400 mr-1">Setor:</span>
+            ${[
+              { id: 'TODOS', label: 'Todos os setores' },
+              { id: 'FISCAL', label: 'Fiscal' },
+              { id: 'CONTABIL', label: 'Contábil' },
+              { id: 'PESSOAL', label: 'Pessoal/DP' },
+              { id: 'FINANCEIRO', label: 'Financeiro' },
+              { id: 'SOCIETARIO', label: 'Societário' }
+            ].map(s => {
+              const ativo = setorFiltro === s.id;
+              return `
+                <button
+                  type="button"
+                  onclick="ZGestorApp.setDashboardSetorFiltro('${s.id}')"
+                  class="px-3 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer ${ativo ? 'bg-purple-600 text-white border-purple-600 shadow-xs' : 'bg-slate-50 hover:bg-purple-50 text-slate-700 border-slate-200 hover:border-purple-300'}">
+                  ${s.label}
+                </button>
+              `;
+            }).join('')}
+          </div>
 
-            <div class="overflow-x-auto w-full">
-              <table class="w-full min-w-[650px] text-left border-collapse">
-              <thead>
-                <tr class="border-b border-slate-200 text-[11px] font-bold uppercase text-slate-500">
-                  <th class="py-2 pr-2">Cliente</th>
-                  <th class="py-2 px-2">Setor / Tipo</th>
-                  <th class="py-2 px-2">Tarefa / Obrigação</th>
-                  <th class="py-2 px-2">Prazo (${sub.label})</th>
-                  <th class="py-2 pl-2 text-right">Situação & Acesso</th>
-                </tr>
-              </thead>
-              <tbody class="divide-y divide-slate-100 text-xs">
-                ${tarefasPendentes
-        .sort((a, b) => a.prazo_entrega.localeCompare(b.prazo_entrega))
-        .slice(0, 6)
-        .map(t => {
-          const emp = this.obterEmp(db, t.empresa_id, t);
-          const codEmp = emp ? this.codLimpo(emp.codigo_interno) : '';
-          const vencida = t.prazo_entrega < hoje;
-          return `
-                      <tr class="hover:bg-slate-50">
-                        <td class="py-2.5 pr-2 font-bold text-slate-900">
-                          ${codEmp ? `<span class="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-800 border border-indigo-200 font-mono text-[10px] font-extrabold mr-1">${this.escapeHtml(codEmp)}</span>` : ''}
-                          <span>${this.escapeHtml(this.nomeEmp(emp, { fallbackObj: t }))}</span>
-                        </td>
-                        <td class="py-2.5 px-2">
-                          ${this.deptBadge(t.departamento)}
-                          <span class="ml-1 text-[10px] px-1.5 py-0.5 rounded font-semibold ${t.tipo === 'AVULSA' ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-600'}">${t.tipo}</span>
-                        </td>
-                        <td class="py-2.5 px-2">
-                          <div class="font-semibold text-slate-800 flex items-center gap-1.5 flex-wrap">
-                            <span>${this.escapeHtml(t.titulo)}</span>
-                            ${(t.origem === 'PORTAL_CLIENTE' || (t.titulo && t.titulo.startsWith('[Portal do Cliente]'))) ? `
-                              <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-extrabold bg-indigo-100 text-indigo-800 border border-indigo-200">
-                                🌐 Portal do Cliente
+          <!-- Visualização Interna: TAREFAS ou GUIAS -->
+          ${rotinaAba === 'tarefas' ? `
+            <div class="space-y-3">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 class="text-sm font-bold text-slate-900">Próximos Prazos de Entrega — Comp. ${comp}</h3>
+                  <p class="text-xs text-slate-500">
+                    ${tarefasPendentes.length > 0
+                      ? `Exibindo ${proximosPrazosExibidos.length} de ${tarefasPendentes.length} tarefa(s) pendente(s) (${labelSetorAtivo}), ordenadas por prazo (${sub.label}).`
+                      : `Recorte atual: ${labelSetorAtivo} • Competência ${comp}.`}
+                  </p>
+                </div>
+                <button onclick="ZGestorApp.openModalTarefa()" class="px-3 py-1.5 rounded-lg bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200 font-semibold text-xs flex items-center gap-1 cursor-pointer">
+                  <i data-lucide="plus" class="w-3.5 h-3.5"></i> Nova Tarefa / Solicitação
+                </button>
+              </div>
+
+              <div class="overflow-x-auto w-full rounded-xl border border-slate-200">
+                <table class="w-full min-w-[780px] text-left border-collapse">
+                  <thead>
+                    <tr class="bg-slate-50 border-b border-slate-200 text-[11px] font-bold uppercase text-slate-500">
+                      <th class="py-2.5 px-3">Tarefa / Obrigação</th>
+                      <th class="py-2.5 px-3">Empresa</th>
+                      <th class="py-2.5 px-3">Setor</th>
+                      <th class="py-2.5 px-3">Responsável</th>
+                      <th class="py-2.5 px-3">Prazo (${sub.label})</th>
+                      <th class="py-2.5 px-3 text-right">Situação & Acesso</th>
+                    </tr>
+                  </thead>
+                  <tbody class="divide-y divide-slate-100 text-xs">
+                    ${proximosPrazosExibidos.map(t => {
+                      const emp = this.obterEmp(db, t.empresa_id, t);
+                      const codEmp = emp ? this.codLimpo(emp.codigo_interno) : '';
+                      const vencida = t.prazo_entrega < hoje;
+                      const respNome = (db.obterResponsavelCarteiraEmpresa(t.empresa_id, t.departamento)?.nome) || t.responsavel_nome || 'Não atribuído';
+                      return `
+                        <tr class="hover:bg-slate-50">
+                          <td class="py-2.5 px-3">
+                            <div class="font-extrabold text-slate-900 flex items-center gap-1.5 flex-wrap">
+                              <span>${this.escapeHtml(t.titulo)}</span>
+                              ${(t.origem === 'PORTAL_CLIENTE' || (t.titulo && t.titulo.startsWith('[Portal do Cliente]'))) ? `
+                                <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-extrabold bg-indigo-100 text-indigo-800 border border-indigo-200">
+                                  🌐 Portal do Cliente
+                                </span>
+                              ` : ''}
+                            </div>
+                          </td>
+                          <td class="py-2.5 px-3 font-semibold text-slate-800">
+                            ${codEmp ? `<span class="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-800 border border-indigo-200 font-mono text-[10px] font-extrabold mr-1">${this.escapeHtml(codEmp)}</span>` : ''}
+                            <span>${this.escapeHtml(this.nomeEmp(emp, { fallbackObj: t }))}</span>
+                          </td>
+                          <td class="py-2.5 px-3 whitespace-nowrap">
+                            ${this.deptBadge(t.departamento)}
+                            <span class="ml-1 text-[10px] px-1.5 py-0.5 rounded font-semibold ${t.tipo === 'AVULSA' ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-600'}">${t.tipo}</span>
+                          </td>
+                          <td class="py-2.5 px-3 text-xs font-semibold text-slate-700">
+                            ${this.escapeHtml(respNome)}
+                          </td>
+                          <td class="py-2.5 px-3 font-bold whitespace-nowrap ${vencida ? 'text-rose-600' : 'text-slate-700'}">
+                            ${this.formatDate(t.prazo_entrega)}
+                            ${vencida ? '<span class="block text-[10px] uppercase font-bold text-rose-600">Vencida!</span>' : ''}
+                          </td>
+                          <td class="py-2.5 px-3 text-right whitespace-nowrap">
+                            <div class="inline-flex items-center gap-2 justify-end">
+                              <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold ${vencida ? 'bg-rose-50 text-rose-700 border border-rose-200' : (t.status === 'EM_ANDAMENTO' ? 'bg-sky-50 text-sky-700 border border-sky-200' : 'bg-amber-50 text-amber-700 border border-amber-200')}">
+                                <span class="w-1.5 h-1.5 rounded-full ${vencida ? 'bg-rose-500' : (t.status === 'EM_ANDAMENTO' ? 'bg-sky-500' : 'bg-amber-500')}"></span>
+                                ${vencida ? 'Atrasada' : (t.status === 'EM_ANDAMENTO' ? 'Em Andamento' : 'Pendente')}
                               </span>
-                            ` : ''}
-                          </div>
-                          <div class="text-[11px] text-slate-500">Resp: ${this.escapeHtml((db.obterResponsavelCarteiraEmpresa(t.empresa_id, t.departamento)?.nome) || t.responsavel_nome || '—')}</div>
-                        </td>
-                        <td class="py-2.5 px-2 font-bold ${vencida ? 'text-rose-600' : 'text-slate-700'}">
-                          ${this.formatDate(t.prazo_entrega)}
-                          ${vencida ? '<span class="block text-[10px] uppercase font-bold text-rose-600">Vencida!</span>' : ''}
-                        </td>
-                        <td class="py-2.5 pl-2 text-right">
-                          <div class="inline-flex items-center gap-2 justify-end">
-                            <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold ${vencida ? 'bg-rose-50 text-rose-700 border border-rose-200' : (t.status === 'EM_ANDAMENTO' ? 'bg-sky-50 text-sky-700 border border-sky-200' : 'bg-amber-50 text-amber-700 border border-amber-200')}">
-                              <span class="w-1.5 h-1.5 rounded-full ${vencida ? 'bg-rose-500' : (t.status === 'EM_ANDAMENTO' ? 'bg-sky-500' : 'bg-amber-500')}"></span>
-                              ${vencida ? 'Atrasada' : (t.status === 'EM_ANDAMENTO' ? 'Em Andamento' : 'Pendente')}
-                            </span>
-                            <button
-                              onclick="ZGestorApp.irParaTarefa('${t.id}', '${t.empresa_id}')"
-                              class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-indigo-50 hover:text-indigo-700 hover:border-indigo-300 border border-slate-200 text-slate-700 text-[11px] font-bold inline-flex items-center gap-1 transition"
-                              title="Ir direto para a obrigação na Gestão de Tarefas">
-                              <span>Ver Tarefa</span>
-                              <i data-lucide="arrow-right" class="w-3 h-3"></i>
-                            </button>
-                          </div>
+                              <button
+                                onclick="ZGestorApp.irParaTarefa('${t.id}', '${t.empresa_id}')"
+                                class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-purple-50 hover:text-purple-700 hover:border-purple-300 border border-slate-200 text-slate-700 text-[11px] font-bold inline-flex items-center gap-1 transition cursor-pointer"
+                                title="Ir direto para a obrigação na Gestão de Tarefas">
+                                <span>Ver Tarefa</span>
+                                <i data-lucide="arrow-right" class="w-3 h-3"></i>
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      `;
+                    }).join('') || `
+                      <tr>
+                        <td colspan="6" class="py-6 text-center text-slate-400">
+                          ${setorFiltro !== 'TODOS'
+                            ? 'Nenhuma tarefa neste setor para o recorte exibido.'
+                            : `Nenhuma tarefa pendente para o recorte exibido na competência ${comp}.`}
                         </td>
                       </tr>
-                    `;
-        }).join('') || `
-                    <tr>
-                      <td colspan="5" class="py-6 text-center text-slate-400">
-                        Nenhuma tarefa pendente para o seu setor na competência ${comp}.
-                      </td>
+                    `}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          ` : `
+            <div class="space-y-3">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 class="text-sm font-bold text-slate-900">Guias de Impostos e Parcelamentos — Comp. ${comp}</h3>
+                  <p class="text-xs text-slate-500">
+                    ${guiasFiltradas.length > 0
+                      ? `Exibindo ${guiasExibidas.length} de ${guiasFiltradas.length} guia(s) (${guiasPendentes.length} pendente(s)) • ${setorFiltro !== 'TODOS' && !guiasSuportamFiltroSetor ? 'Visão geral do escritório (guias sem identificação de setor)' : labelSetorAtivo}.`
+                      : `Nenhuma guia registrada na competência ${comp} para o recorte atual.`}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onclick="ZGestorApp.state.subTabTarefas = 'guias_impostos'; ZGestorApp.navigate('tarefas');"
+                  class="px-3 py-1.5 rounded-lg bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200 font-semibold text-xs flex items-center gap-1 cursor-pointer">
+                  <span>Abrir Controle de Guias</span>
+                  <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i>
+                </button>
+              </div>
+
+              <div class="overflow-x-auto w-full rounded-xl border border-slate-200">
+                <table class="w-full min-w-[780px] text-left border-collapse">
+                  <thead>
+                    <tr class="bg-slate-50 border-b border-slate-200 text-[11px] font-bold uppercase text-slate-500">
+                      <th class="py-2.5 px-3">Empresa</th>
+                      <th class="py-2.5 px-3">Guia / Tributo</th>
+                      <th class="py-2.5 px-3">Setor</th>
+                      <th class="py-2.5 px-3">Responsável</th>
+                      <th class="py-2.5 px-3">Vencimento</th>
+                      <th class="py-2.5 px-3 text-right">Situação & Acesso</th>
                     </tr>
-                  `}
-              </tbody>
-            </table>
+                  </thead>
+                  <tbody class="divide-y divide-slate-100 text-xs">
+                    ${guiasExibidas.map(g => {
+                      const emp = this.obterEmp(db, g.empresa_id, g);
+                      const respGuia = g.enviado_por || g.responsavel_nome || '—';
+                      return `
+                        <tr class="hover:bg-slate-50">
+                          <td class="py-2.5 px-3 font-bold text-slate-900">
+                            ${this.escapeHtml(this.nomeEmp(emp, { comCodigo: true, fallbackObj: g }))}
+                          </td>
+                          <td class="py-2.5 px-3">
+                            <div class="font-semibold text-slate-800">${this.escapeHtml(g.tipo_guia || 'Guia')}</div>
+                            <div class="text-[10px] text-slate-500">Comp. ${this.escapeHtml(g.competencia || comp)}</div>
+                          </td>
+                          <td class="py-2.5 px-3 whitespace-nowrap">
+                            ${g.departamento ? this.deptBadge(g.departamento) : '<span class="text-slate-400 text-[11px]">Não informado</span>'}
+                          </td>
+                          <td class="py-2.5 px-3 text-xs font-semibold text-slate-700">
+                            ${this.escapeHtml(respGuia)}
+                          </td>
+                          <td class="py-2.5 px-3 font-bold text-slate-800 whitespace-nowrap">
+                            ${this.formatDate(g.data_vencimento)}
+                          </td>
+                          <td class="py-2.5 px-3 text-right whitespace-nowrap">
+                            <div class="inline-flex items-center gap-2 justify-end">
+                              ${statusGuiaResumoBadge(g.status_envio)}
+                              <button
+                                type="button"
+                                onclick="ZGestorApp.state.subTabTarefas = 'guias_impostos'; ZGestorApp.navigate('tarefas');"
+                                class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-purple-50 hover:text-purple-700 hover:border-purple-300 border border-slate-200 text-slate-700 text-[11px] font-bold inline-flex items-center gap-1 transition cursor-pointer">
+                                <span>Ver Guia</span>
+                                <i data-lucide="arrow-right" class="w-3 h-3"></i>
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      `;
+                    }).join('') || `
+                      <tr>
+                        <td colspan="6" class="py-6 text-center text-slate-400">
+                          Nenhuma guia encontrada para o recorte exibido na competência ${comp}.
+                        </td>
+                      </tr>
+                    `}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          `}
+
+          <!-- Resumo Compacto: Entregas por Departamento (clicável para filtrar setor) -->
+          <div class="pt-3 border-t border-slate-200 space-y-2.5">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <h3 class="text-xs font-extrabold uppercase tracking-wider text-slate-600">Entregas por Departamento — Comp. ${comp}</h3>
+                <span class="text-[11px] text-slate-400">(clique no setor para filtrar)</span>
+              </div>
+              ${setorFiltro !== 'TODOS' ? `
+                <button type="button" onclick="ZGestorApp.setDashboardSetorFiltro('TODOS')" class="text-[11px] font-bold text-purple-700 hover:underline cursor-pointer">
+                  Limpar filtro de setor
+                </button>
+              ` : ''}
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+              ${deptStats.map(st => {
+                const isSel = setorFiltro === st.id;
+                return `
+                  <button
+                    type="button"
+                    onclick="ZGestorApp.setDashboardSetorFiltro('${isSel ? 'TODOS' : st.id}')"
+                    class="text-left p-3 rounded-xl border transition cursor-pointer ${isSel ? 'bg-purple-50 border-purple-400 ring-1 ring-purple-500/20' : 'bg-slate-50/70 hover:bg-slate-100/80 border-slate-200'}">
+                    <div class="flex items-center justify-between gap-1.5 mb-1.5 min-h-[24px]">
+                      <div class="shrink-0 whitespace-nowrap">${this.deptBadge(st.id)}</div>
+                      ${st.total > 0
+                        ? `<span class="text-xs font-extrabold text-slate-800 whitespace-nowrap">${st.concluidas}/${st.total} <span class="text-[11px] font-bold text-purple-700">(${st.perc}%)</span></span>`
+                        : `<span class="text-[10px] font-semibold text-slate-400 text-right leading-tight">Sem tarefas no período</span>`}
+                    </div>
+                    <div class="w-full h-1.5 bg-slate-200/80 rounded-full overflow-hidden">
+                      <div class="h-full ${isSel ? 'bg-purple-600' : 'bg-indigo-600'} rounded-full transition-all duration-300" style="width: ${st.perc}%"></div>
+                    </div>
+                  </button>
+                `;
+              }).join('')}
             </div>
           </div>
         </div>
@@ -6235,7 +6476,7 @@ window.ZGestorViews = {
           <div class="zg-auth-header text-center mb-6">
             <div class="zg-auth-logo-box p-3 bg-[#012147] rounded-2xl border border-slate-800 shadow-xl inline-block max-w-[260px] w-full mx-auto">
               <img
-                src="${esc.logo_customizada || './assets/logo-zioto.png'}"
+                src="${esc.logo_customizada || './assets/icone-zioto.png'}"
                 alt="Zioto Contabilidade"
                 height="64"
                 style="height:64px;max-height:64px;width:auto;max-width:210px;display:block;margin:0 auto;object-fit:contain;"
@@ -6326,7 +6567,7 @@ window.ZGestorViews = {
           <div class="zg-auth-footer mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-400">
             <span>ZGestor Enterprise PWA</span>
             <span class="zg-auth-version inline-flex items-center gap-1 font-mono font-semibold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
-              <span class="zg-auth-dot w-1.5 h-1.5 rounded-full bg-emerald-500" style="width:6px;height:6px;"></span> ${window.ZGESTOR_VERSION || 'v1.5.28'}
+              <span class="zg-auth-dot w-1.5 h-1.5 rounded-full bg-emerald-500" style="width:6px;height:6px;"></span> ${window.ZGESTOR_VERSION || 'v1.5.29'}
             </span>
           </div>
         </div>
@@ -6405,7 +6646,7 @@ window.ZGestorViews = {
 
             <div class="flex flex-col sm:flex-row items-center gap-4">
               <div id="preview-box-logo" class="w-36 h-24 rounded-2xl bg-[#0f172a] border border-slate-300 flex items-center justify-center p-2 overflow-hidden shrink-0 shadow-sm">
-                <img src="${esc.logo_customizada || './assets/logo-contabil.svg'}" class="max-w-full max-h-full object-contain" alt="Logo Escritório" />
+                <img src="${esc.logo_customizada || './assets/icone-zioto.png'}" class="max-w-full max-h-full object-contain" alt="Logo Escritório" />
               </div>
               <div class="space-y-2 flex-1 text-xs">
                 <p class="text-slate-600">
@@ -7873,7 +8114,7 @@ window.ZGestorViews = {
         <div class="max-w-[1440px] mx-auto flex items-center justify-between gap-3">
           <div class="flex items-center gap-3">
             <div class="w-10 h-10 rounded-xl bg-[#012147] border border-slate-800 p-1.5 flex items-center justify-center shadow-sm shrink-0">
-              <img src="${esc.logo_data_url || './assets/logo-contabil.svg'}" alt="Zioto" class="w-full h-full object-contain" onerror="this.style.display='none'" />
+              <img src="${esc.logo_data_url || './assets/icone-zioto.png'}" alt="Zioto" class="w-full h-full object-contain" onerror="this.style.display='none'" />
             </div>
             <div class="leading-tight">
               <div class="flex items-center gap-2">
