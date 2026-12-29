@@ -6134,7 +6134,7 @@
         data_pagamento: dataPagamento || new Date().toISOString().slice(0, 10),
         valor: Number(valorNum.toFixed(2)),
         forma_pagamento: formaPagamento || 'PIX',
-        conta_destino: contaDestino || 'Conta PJ Principal (Itaú)',
+        conta_destino: contaDestino || 'Conta PJ Principal',
         observacao: observacao || '',
         registrado_por: this.getCurrentUser().nome
       };
@@ -7011,7 +7011,7 @@
           nome_tomador: String(nomeTomador || '').trim(),
           nome_fantasia: String(nomeFantasia || '').trim(),
           municipio_uf: municipioUf,
-          conta_exibicao: p.conta_destino || (grupo === 'DINHEIRO' ? 'Dinheiro / Espécie (Caixa Físico)' : 'Conta PJ Principal (Itaú)'),
+          conta_exibicao: p.conta_destino || (grupo === 'DINHEIRO' ? 'Dinheiro / Espécie' : 'Conta PJ Principal'),
           forma_exibicao: p.forma_pagamento || (grupo === 'DINHEIRO' ? 'Dinheiro' : 'PIX'),
           chave_cliente: chaveAgrupamento,
           descricao_cobranca: hon?.descricao_cobranca || 'HONORÁRIO MENSAL'

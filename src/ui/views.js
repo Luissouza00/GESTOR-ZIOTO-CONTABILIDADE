@@ -5957,7 +5957,7 @@ window.ZGestorViews = {
                     <td class="py-3 px-2.5">
                       <div class="font-bold text-emerald-700">${this.formatCurrency(h.valor_pago)}</div>
                       ${pags.map(p => `
-                        <div class="flex items-center justify-between gap-1 text-[10px] bg-emerald-50 text-emerald-900 px-1.5 py-0.5 rounded border border-emerald-200 mt-0.5" title="${p.conta_destino || 'Conta PJ Principal (Itaú)'} • ${p.forma_pagamento}">
+                        <div class="flex items-center justify-between gap-1 text-[10px] bg-emerald-50 text-emerald-900 px-1.5 py-0.5 rounded border border-emerald-200 mt-0.5" title="${p.conta_destino || 'Conta PJ Principal'} • ${p.forma_pagamento}">
                           <span class="truncate">${this.formatDate(p.data_pagamento)}: ${this.formatCurrency(p.valor)} <span class="text-[9px] text-emerald-700 font-bold">(${p.conta_destino ? p.conta_destino.split('(')[0].trim() : 'Conta PJ'})</span></span>
                           <button onclick="ZGestorApp.estornarPagamento('${p.id}')" class="text-rose-600 font-bold hover:text-rose-800" title="Estornar">×</button>
                         </div>
@@ -6577,7 +6577,7 @@ window.ZGestorViews = {
           <div class="zg-auth-footer mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-400">
             <span>ZGestor Enterprise PWA</span>
             <span class="zg-auth-version inline-flex items-center gap-1 font-mono font-semibold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
-              <span class="zg-auth-dot w-1.5 h-1.5 rounded-full bg-emerald-500" style="width:6px;height:6px;"></span> ${window.ZGESTOR_VERSION || 'v1.5.33'}
+              <span class="zg-auth-dot w-1.5 h-1.5 rounded-full bg-emerald-500" style="width:6px;height:6px;"></span> ${window.ZGESTOR_VERSION || 'v1.5.34'}
             </span>
           </div>
         </div>
