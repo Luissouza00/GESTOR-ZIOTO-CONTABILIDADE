@@ -364,15 +364,15 @@ window.ZGestorReports = {
         </div>
         </div>
 
-        <!-- PARTE DESTACÁVEL: 2ª VIA GENÉRICA PARA PAGAMENTO EM DINHEIRO NO ESCRITÓRIO -->
+        <!-- PARTE DESTACÁVEL: CANHOTO DESTACÁVEL / 2ª VIA -->
         <div class="mt-2 pt-1.5 border-t-2 border-dashed border-slate-500">
           <div class="flex items-center justify-between text-[8px] font-bold uppercase tracking-wider text-slate-500 mb-1">
-            <span>✂ Canhoto Destacável — 2ª Via (Pagamento em Dinheiro no Escritório)</span>
+            <span>✂ Canhoto Destacável</span>
             <span>Recibo Nº ${numeroRecibo} • Comp. ${V.escapeHtml(compExibicao)}</span>
           </div>
           <div class="border border-slate-400 rounded-md px-2.5 py-1.5 bg-slate-50/70 text-[9.5px] text-slate-700 space-y-1">
             <div class="flex items-center justify-between font-extrabold text-slate-900 border-b border-slate-300 pb-0.5 gap-2">
-              <span class="uppercase text-[9px]">2ª Via — Comprovante de Pagamento em Dinheiro</span>
+              <span class="uppercase text-[9px]">2ª Via</span>
               <span>Valor: ${V.formatCurrency(valorCobrar)}</span>
             </div>
             <div class="flex items-center justify-between gap-3">
