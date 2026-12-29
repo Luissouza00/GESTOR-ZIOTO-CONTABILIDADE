@@ -335,10 +335,10 @@ window.ZGestorReports = {
         <div class="mt-2 px-3 py-1.5 rounded-lg bg-emerald-50 border border-emerald-600 flex items-center justify-between gap-2.5">
           <div class="flex items-center gap-2.5 min-w-0">
             <!-- Espaço e Imagem do QR Code PIX Oficial do Escritório -->
-            <div class="w-[74px] h-[74px] bg-white p-1 rounded-lg border border-emerald-400 flex flex-col items-center justify-center shrink-0 shadow-xs overflow-hidden">
+            <div class="w-24 h-24 bg-white p-1 rounded-lg border border-emerald-400 flex flex-col items-center justify-center shrink-0 shadow-xs overflow-hidden">
               ${qrImageSrc ? `
-                <img src="${qrImageSrc}" style="image-rendering:crisp-edges;image-rendering:pixelated;" class="w-14 h-14 object-contain" alt="QR Code PIX Oficial" />
-                <span class="text-[6.5px] font-extrabold text-emerald-900 tracking-tighter uppercase mt-0.5">PIX OFICIAL</span>
+                <img src="${qrImageSrc}" style="image-rendering:crisp-edges;image-rendering:pixelated;" class="w-20 h-20 object-contain" alt="QR Code PIX Oficial" />
+                <span class="text-[7px] font-extrabold text-emerald-900 tracking-tighter uppercase mt-0.5">PIX OFICIAL</span>
               ` : `
                 <span class="text-[9px] text-center leading-tight">QR Code não cadastrado</span>
               `}
@@ -349,7 +349,6 @@ window.ZGestorReports = {
               </div>
               <div class="text-[11px] font-bold text-slate-900 leading-tight">
                 Chave PIX (${contaPix.tipo_chave || 'CNPJ'}): <span class="font-mono text-xs bg-white px-1.5 py-0.5 rounded border border-emerald-400 text-emerald-900 font-extrabold">${V.escapeHtml(contaPix.chave_pix || 'Não cadastrada')}</span>
-                <span class="text-[9.5px] text-emerald-800 font-semibold ml-1">(${contaPix.nome || 'Conta Oficial'})</span>
               </div>
               <div class="text-[10px] text-slate-700 leading-tight truncate">
                 <strong>Favorecido:</strong> ${V.escapeHtml(contaPix.favorecido || '')} • <strong>Instituição:</strong> ${V.escapeHtml(contaPix.banco || '')}
@@ -365,34 +364,24 @@ window.ZGestorReports = {
         </div>
         </div>
 
-        <!-- PARTE DESTACÁVEL: PAGAMENTO EM DINHEIRO NO ESCRITÓRIO (VIA DO ESCRITÓRIO + VIA DO CLIENTE) -->
+        <!-- PARTE DESTACÁVEL: 2ª VIA GENÉRICA PARA PAGAMENTO EM DINHEIRO NO ESCRITÓRIO -->
         <div class="mt-2 pt-1.5 border-t-2 border-dashed border-slate-500">
           <div class="flex items-center justify-between text-[8px] font-bold uppercase tracking-wider text-slate-500 mb-1">
-            <span>✂ Canhoto Destacável — Pagamento em Dinheiro no Escritório</span>
+            <span>✂ Canhoto Destacável — 2ª Via (Pagamento em Dinheiro no Escritório)</span>
             <span>Recibo Nº ${numeroRecibo} • Comp. ${V.escapeHtml(compExibicao)}</span>
           </div>
-          <div class="grid grid-cols-2 gap-2 text-[9px] text-slate-700">
-            <div class="border border-slate-400 rounded-md p-1.5 bg-slate-50/70 space-y-0.5">
-              <div class="flex items-center justify-between font-extrabold text-slate-900 border-b border-slate-300 pb-0.5">
-                <span class="uppercase text-[8.5px]">Via do Escritório (Dinheiro)</span>
-                <span>${V.formatCurrency(valorCobrar)}</span>
-              </div>
-              <div class="truncate"><strong>Cliente:</strong> ${V.escapeHtml(nomeTomador)}</div>
-              <div class="flex items-center justify-between gap-2 pt-1">
-                <span>Recebido: ___/___/_____</span>
-                <span class="truncate">Assin. Cliente: ____________________</span>
-              </div>
+          <div class="border border-slate-400 rounded-md px-2.5 py-1.5 bg-slate-50/70 text-[9.5px] text-slate-700 space-y-1">
+            <div class="flex items-center justify-between font-extrabold text-slate-900 border-b border-slate-300 pb-0.5 gap-2">
+              <span class="uppercase text-[9px]">2ª Via — Comprovante de Pagamento em Dinheiro</span>
+              <span>Valor: ${V.formatCurrency(valorCobrar)}</span>
             </div>
-            <div class="border border-slate-400 rounded-md p-1.5 bg-white space-y-0.5">
-              <div class="flex items-center justify-between font-extrabold text-slate-900 border-b border-slate-300 pb-0.5">
-                <span class="uppercase text-[8.5px]">Via do Cliente (Comprovante)</span>
-                <span>${V.formatCurrency(valorCobrar)}</span>
-              </div>
-              <div class="truncate"><strong>Cliente:</strong> ${V.escapeHtml(nomeTomador)}</div>
-              <div class="flex items-center justify-between gap-2 pt-1">
-                <span>Pago em: ___/___/_____</span>
-                <span class="truncate">Assin. Escritório: _________________</span>
-              </div>
+            <div class="flex items-center justify-between gap-3">
+              <span class="truncate"><strong>Cliente:</strong> ${V.escapeHtml(nomeTomador)}</span>
+              <span class="shrink-0"><strong>Venc.:</strong> ${V.formatDate(hon.data_vencimento)}</span>
+            </div>
+            <div class="flex items-center justify-between gap-4 pt-0.5">
+              <span>Recebido / Pago em: ____/____/______</span>
+              <span>Assinatura: __________________________________________</span>
             </div>
           </div>
         </div>

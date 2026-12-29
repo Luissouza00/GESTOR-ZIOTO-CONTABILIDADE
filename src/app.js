@@ -1143,7 +1143,7 @@ window.ZGestorApp = {
     const toggleBtnEl = document.getElementById('sidebar-toggle-btn');
     const versionEl = document.getElementById('sidebar-system-version');
     const versionCollapsedEl = document.getElementById('sidebar-collapsed-version');
-    const versaoAtual = window.ZGESTOR_VERSION || 'v1.5.33';
+    const versaoAtual = window.ZGESTOR_VERSION || 'v1.5.34';
 
     if (versionEl) versionEl.textContent = versaoAtual;
     if (versionCollapsedEl) {
@@ -1608,7 +1608,7 @@ window.ZGestorApp = {
             <span>${this.state.temaEscuro ? '☀️ Modo Claro' : '🌙 Modo Escuro'}</span>
           </button>
           <span class="hidden lg:inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-100 text-slate-600 border border-slate-200 font-mono font-bold text-[10.5px]" title="Versão ativa do ZGestor">
-            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> ${window.ZGESTOR_VERSION || 'v1.5.33'}
+            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> ${window.ZGESTOR_VERSION || 'v1.5.34'}
           </span>
         </div>
 
@@ -6009,7 +6009,7 @@ window.ZGestorApp = {
 
   async importarPDFCadastro(modulo) {
     try {
-      const { abrirImportacao } = await import('./lib/importarDocumento.mjs?v=1.5.33');
+      const { abrirImportacao } = await import('./lib/importarDocumento.mjs?v=1.5.34');
       abrirImportacao(modulo);
     } catch (err) {
       this.showToast('Não foi possível abrir o leitor de PDFs. Recarregue a página e tente novamente.', 'error');
@@ -8202,12 +8202,12 @@ window.ZGestorApp = {
     const totalMes = Math.max(0, Number(hon.valor_mensal) + saldoAnt + Number(hon.parcela_decimo?.valor || 0) + Number(hon.servicos_extras) - Number(hon.desconto));
 
     const canalBase = hon.canal_pagamento || (emp && emp.canal_pagamento_padrao) || 'PIX_PRINCIPAL';
-    let contaSugerida = 'Conta PJ Principal (Itaú)';
+    let contaSugerida = 'Conta PJ Principal';
     let formaSugerida = 'PIX';
-    if (canalBase === 'PIX_SECUNDARIO') contaSugerida = 'Conta PJ Secundária (Inter / Nubank PJ)';
-    else if (canalBase === 'PIX_AUTONOMO') contaSugerida = 'Conta Autônomo / Sócio (Pessoa Física)';
+    if (canalBase === 'PIX_SECUNDARIO') contaSugerida = 'Conta PJ Secundária';
+    else if (canalBase === 'PIX_AUTONOMO') contaSugerida = 'Conta Autônomo / Sócio';
     else if (canalBase === 'DINHEIRO') {
-      contaSugerida = 'Dinheiro / Espécie (Caixa Físico)';
+      contaSugerida = 'Dinheiro / Espécie';
       formaSugerida = 'Dinheiro';
     }
 
@@ -8276,10 +8276,10 @@ window.ZGestorApp = {
               <div>
                 <label class="block font-bold text-slate-700 mb-1">Conta / Destino do Recebimento *</label>
                 <select id="f-pag-conta" class="w-full rounded-xl border border-indigo-300 px-3 py-2 font-semibold bg-white text-indigo-950">
-                  <option value="Conta PJ Principal (Itaú)" ${contaSugerida === 'Conta PJ Principal (Itaú)' ? 'selected' : ''}>Conta PJ Principal (Itaú)</option>
-                  <option value="Conta PJ Secundária (Inter / Nubank PJ)" ${contaSugerida === 'Conta PJ Secundária (Inter / Nubank PJ)' ? 'selected' : ''}>Conta PJ Secundária (Inter / Nubank PJ)</option>
-                  <option value="Conta Autônomo / Sócio (Pessoa Física)" ${contaSugerida === 'Conta Autônomo / Sócio (Pessoa Física)' ? 'selected' : ''}>Conta Autônomo / Sócio (Pessoa Física)</option>
-                  <option value="Dinheiro / Espécie (Caixa Físico)" ${contaSugerida === 'Dinheiro / Espécie (Caixa Físico)' ? 'selected' : ''}>Dinheiro / Espécie (Caixa Físico)</option>
+                  <option value="Conta PJ Principal" ${contaSugerida === 'Conta PJ Principal' ? 'selected' : ''}>Conta PJ Principal</option>
+                  <option value="Conta PJ Secundária" ${contaSugerida === 'Conta PJ Secundária' ? 'selected' : ''}>Conta PJ Secundária</option>
+                  <option value="Conta Autônomo / Sócio" ${contaSugerida === 'Conta Autônomo / Sócio' ? 'selected' : ''}>Conta Autônomo / Sócio</option>
+                  <option value="Dinheiro / Espécie" ${contaSugerida === 'Dinheiro / Espécie' ? 'selected' : ''}>Dinheiro / Espécie</option>
                 </select>
               </div>
             </div>
@@ -8312,7 +8312,7 @@ window.ZGestorApp = {
       const val = document.getElementById('f-pag-valor').value;
       const data = document.getElementById('f-pag-data').value;
       const forma = document.getElementById('f-pag-forma').value;
-      const conta = document.getElementById('f-pag-conta') ? document.getElementById('f-pag-conta').value : 'Conta PJ Principal (Itaú)';
+      const conta = document.getElementById('f-pag-conta') ? document.getElementById('f-pag-conta').value : 'Conta PJ Principal';
       const obs = document.getElementById('f-pag-obs').value.trim();
       const hon = window.zgestorDB.registrarPagamentoHonorario(honorarioId, val, data, forma, obs, conta);
       this.closeModal();
@@ -12080,9 +12080,9 @@ Elabore um Plano de Ação Executivo com 3 prioridades operacionais imediatas e 
     const selConta = document.getElementById('f-pag-conta');
     if (!selConta) return;
     if (forma === 'Dinheiro') {
-      selConta.value = 'Dinheiro / Espécie (Caixa Físico)';
-    } else if (selConta.value === 'Dinheiro / Espécie (Caixa Físico)') {
-      selConta.value = 'Conta PJ Principal (Itaú)';
+      selConta.value = 'Dinheiro / Espécie';
+    } else if (selConta.value === 'Dinheiro / Espécie') {
+      selConta.value = 'Conta PJ Principal';
     }
   },
 
