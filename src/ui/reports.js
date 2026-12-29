@@ -27,6 +27,8 @@ window.ZGestorReports = {
           .recibo-card {
             break-inside: avoid !important;
             page-break-inside: avoid !important;
+            max-height: 138mm;
+            overflow: hidden;
           }
           .print-sheet {
             break-after: page;
@@ -58,7 +60,9 @@ window.ZGestorReports = {
             .recibo-card {
               break-inside: avoid !important;
               page-break-inside: avoid !important;
-              margin-bottom: 6mm !important;
+              max-height: 138mm !important;
+              overflow: hidden !important;
+              margin-bottom: 4mm !important;
             }
             .print-sheet {
               break-after: page !important;
@@ -211,161 +215,185 @@ window.ZGestorReports = {
     const regimeTomador = emp ? emp.regime_tributario : (hon.cliente_avulso ? 'Avulso' : '');
 
     return `
-      <div class="recibo-card border-2 border-slate-800 rounded-xl p-4 mb-4 bg-white">
-        <div class="flex justify-between items-start border-b border-slate-300 pb-2.5 gap-3">
-          <div>
-            <div class="text-xs font-extrabold text-slate-900 uppercase tracking-tight">${esc.nome_escritorio}</div>
-            <div class="text-[11px] text-slate-600">CNPJ: ${esc.cnpj_escritorio} • Registro: ${esc.crc_escritorio}</div>
-            <div class="text-[11px] text-slate-500">${V.escapeHtml(this.formatarEnderecoRecibo(esc))}</div>
-            <div class="text-[11px] text-slate-500">Tel/WhatsApp: ${esc.telefone_escritorio} | ${esc.email_escritorio}</div>
+      <div class="recibo-card border-2 border-slate-800 rounded-xl p-3 mb-3 bg-white flex flex-col justify-between">
+        <div>
+        <div class="flex justify-between items-start border-b border-slate-300 pb-2 gap-3">
+          <div class="min-w-0">
+            <div class="text-xs font-extrabold text-slate-900 uppercase tracking-tight leading-tight">${esc.nome_escritorio}</div>
+            <div class="text-[10.5px] text-slate-600 leading-tight">CNPJ: ${esc.cnpj_escritorio} • Registro: ${esc.crc_escritorio}</div>
+            <div class="text-[10px] text-slate-500 leading-tight truncate">${V.escapeHtml(this.formatarEnderecoRecibo(esc))}</div>
+            <div class="text-[10px] text-slate-500 leading-tight">Tel/WhatsApp: ${esc.telefone_escritorio} | ${esc.email_escritorio}</div>
           </div>
-          <div class="text-right bg-slate-100 px-3 py-2 rounded-lg border border-slate-300 min-w-[205px]">
-            <div class="text-[10px] font-bold uppercase text-slate-500">Recibo / Cobrança Nº ${numeroRecibo}</div>
-            <div class="text-[11px] font-bold text-slate-800">Competência: <span class="text-indigo-700">${V.escapeHtml(compExibicao)}</span></div>
-            <div class="text-[11px] font-bold text-rose-700">Vencimento: ${V.formatDate(hon.data_vencimento)}</div>
-            <div class="text-sm font-extrabold text-slate-900 mt-1 pt-1 border-t border-slate-300">
+          <div class="text-right bg-slate-100 px-2.5 py-1.5 rounded-lg border border-slate-300 min-w-[195px] shrink-0">
+            <div class="text-[9.5px] font-bold uppercase text-slate-500 leading-tight">Recibo / Cobrança Nº ${numeroRecibo}</div>
+            <div class="text-[10.5px] font-bold text-slate-800 leading-tight">Competência: <span class="text-indigo-700">${V.escapeHtml(compExibicao)}</span></div>
+            <div class="text-[10.5px] font-bold text-rose-700 leading-tight">Vencimento: ${V.formatDate(hon.data_vencimento)}</div>
+            <div class="text-xs font-extrabold text-slate-900 mt-0.5 pt-0.5 border-t border-slate-300 leading-tight">
               Total a Pagar: ${V.formatCurrency(valorCobrar)}
             </div>
           </div>
         </div>
 
-        <div class="mt-2.5 bg-slate-50 px-3 py-2 rounded-lg border border-slate-200 text-[11px] grid grid-cols-3 gap-2">
-          <div class="col-span-2">
-            <span class="text-slate-500 uppercase font-bold text-[9px] block">Cliente / Empresa:</span>
-            <strong class="text-slate-900 text-xs">${V.escapeHtml(nomeTomador)}</strong>
-            <span class="text-slate-600 block">${V.escapeHtml(subtituloTomador)}</span>
+        <div class="mt-1.5 bg-slate-50 px-2.5 py-1.5 rounded-lg border border-slate-200 text-[10.5px] grid grid-cols-3 gap-2">
+          <div class="col-span-2 min-w-0">
+            <span class="text-slate-500 uppercase font-bold text-[8.5px] block leading-none">Cliente / Empresa:</span>
+            <strong class="text-slate-900 text-[11px] leading-tight block truncate">${V.escapeHtml(nomeTomador)}</strong>
+            <span class="text-slate-600 block text-[10px] leading-tight truncate">${V.escapeHtml(subtituloTomador)}</span>
           </div>
-          <div>
-            <span class="text-slate-500 uppercase font-bold text-[9px] block">CPF/CNPJ / Regime:</span>
-            <strong class="text-slate-900 font-mono">${V.escapeHtml(docTomador)}</strong>
-            <span class="text-slate-600 block">${V.escapeHtml(regimeTomador)}</span>
+          <div class="min-w-0">
+            <span class="text-slate-500 uppercase font-bold text-[8.5px] block leading-none">CPF/CNPJ / Regime:</span>
+            <strong class="text-slate-900 font-mono text-[10.5px] leading-tight block truncate">${V.escapeHtml(docTomador)}</strong>
+            <span class="text-slate-600 block text-[10px] leading-tight truncate">${V.escapeHtml(regimeTomador)}</span>
           </div>
         </div>
 
-        <div class="mt-2.5">
-          <table class="w-full text-[11px] border-collapse">
+        <div class="mt-1.5">
+          <table class="w-full text-[10.5px] border-collapse">
             <thead>
-              <tr class="border-b border-slate-300 text-slate-600 uppercase text-[9px]">
-                <th class="py-1 text-left">Descrição da Cobrança Contábil</th>
-                <th class="py-1 text-center">Competência</th>
-                <th class="py-1 text-center">Vencimento</th>
-                <th class="py-1 text-right">Valor</th>
+              <tr class="border-b border-slate-300 text-slate-600 uppercase text-[8.5px]">
+                <th class="py-0.5 text-left">Descrição da Cobrança Contábil</th>
+                <th class="py-0.5 text-center">Competência</th>
+                <th class="py-0.5 text-center">Vencimento</th>
+                <th class="py-0.5 text-right">Valor</th>
               </tr>
             </thead>
             <tbody class="divide-y divide-slate-100">
               ${hon._itensRecibo ? hon._itensRecibo.map(item => `
                 <tr>
-                  <td class="py-1.5 font-bold text-slate-800">${V.escapeHtml(item.tipo_lancamento === 'DECIMO_TERCEIRO'
+                  <td class="py-1 font-bold text-slate-800">${V.escapeHtml(item.tipo_lancamento === 'DECIMO_TERCEIRO'
                     ? `13º HONORÁRIO ${item.ano_13 || ''} — ${Number(item.total_parcelas_13) === 1 ? 'PARCELA ÚNICA' : `${item.parcela_13}ª PARCELA`}`
                     : (item.descricao_cobranca || 'HONORÁRIO MENSAL'))}</td>
-                  <td class="py-1.5 text-center">${V.escapeHtml(item.competencia_referencia || item.competencia)}</td>
-                  <td class="py-1.5 text-center">${V.formatDate(item.data_vencimento)}</td>
-                  <td class="py-1.5 text-right font-semibold">${V.formatCurrency(item.valor_mensal)}</td>
+                  <td class="py-1 text-center">${V.escapeHtml(item.competencia_referencia || item.competencia)}</td>
+                  <td class="py-1 text-center">${V.formatDate(item.data_vencimento)}</td>
+                  <td class="py-1 text-right font-semibold">${V.formatCurrency(item.valor_mensal)}</td>
                 </tr>`).join('') + (saldoAnterior > 0 ? `
-                <tr><td class="py-1.5 font-bold text-amber-900">(+) Saldo anterior</td>
+                <tr><td class="py-1 font-bold text-amber-900">(+) Saldo anterior</td>
                   <td class="text-center">${V.escapeHtml(compAnterior)}</td><td class="text-center">Acumulado</td>
                   <td class="text-right font-bold">${V.formatCurrency(saldoAnterior)}</td></tr>` : '')
                 : Number(hon.valor_mensal || 0) === 0 && saldoAnterior > 0 ? `
                 <tr>
-                  <td class="py-1.5 font-bold text-slate-800">
+                  <td class="py-1 font-bold text-slate-800">
                     ${V.escapeHtml(descricaoItem)}
-                    <span class="block text-[9.5px] font-semibold text-amber-800">Saldo remanescente em aberto ref. competência ${V.escapeHtml(hon.competencia_referencia || compAnterior)}</span>
+                    <span class="block text-[9px] font-semibold text-amber-800">Saldo remanescente em aberto ref. competência ${V.escapeHtml(hon.competencia_referencia || compAnterior)}</span>
                   </td>
-                  <td class="py-1.5 text-center font-bold">${V.escapeHtml(compExibicao)}</td>
-                  <td class="py-1.5 text-center">${V.formatDate(hon.data_vencimento)}</td>
-                  <td class="py-1.5 text-right font-semibold">${V.formatCurrency(saldoAnterior)}</td>
+                  <td class="py-1 text-center font-bold">${V.escapeHtml(compExibicao)}</td>
+                  <td class="py-1 text-center">${V.formatDate(hon.data_vencimento)}</td>
+                  <td class="py-1 text-right font-semibold">${V.formatCurrency(saldoAnterior)}</td>
                 </tr>
               ` : `
                 <tr>
-                  <td class="py-1.5 font-bold text-slate-800">${V.escapeHtml(descricaoItem)}</td>
-                  <td class="py-1.5 text-center font-bold">${V.escapeHtml(compExibicao)}</td>
-                  <td class="py-1.5 text-center">${V.formatDate(hon.data_vencimento)}</td>
-                  <td class="py-1.5 text-right font-semibold">${V.formatCurrency(hon.valor_mensal)}</td>
+                  <td class="py-1 font-bold text-slate-800">${V.escapeHtml(descricaoItem)}</td>
+                  <td class="py-1 text-center font-bold">${V.escapeHtml(compExibicao)}</td>
+                  <td class="py-1 text-center">${V.formatDate(hon.data_vencimento)}</td>
+                  <td class="py-1 text-right font-semibold">${V.formatCurrency(hon.valor_mensal)}</td>
                 </tr>
                 ${saldoAnterior > 0 ? `
                   <tr class="bg-amber-50/70">
-                    <td class="py-1.5 font-bold text-amber-900">(+) Saldo Remanescente em Aberto do Mês Anterior (Comp. ${compAnterior})</td>
-                    <td class="py-1.5 text-center font-bold text-amber-900">${compAnterior}</td>
-                    <td class="py-1.5 text-center text-amber-800">Acumulado</td>
-                    <td class="py-1.5 text-right font-bold text-amber-900">+ ${V.formatCurrency(saldoAnterior)}</td>
+                    <td class="py-1 font-bold text-amber-900">(+) Saldo Remanescente em Aberto do Mês Anterior (Comp. ${compAnterior})</td>
+                    <td class="py-1 text-center font-bold text-amber-900">${compAnterior}</td>
+                    <td class="py-1 text-center text-amber-800">Acumulado</td>
+                    <td class="py-1 text-right font-bold text-amber-900">+ ${V.formatCurrency(saldoAnterior)}</td>
                   </tr>
                 ` : ''}
               `}
-              ${hon.parcela_decimo ? `<tr><td class="py-1.5 font-bold">${V.escapeHtml(hon.parcela_decimo.descricao)}</td><td class="text-center">${V.escapeHtml(hon.competencia)}</td><td class="text-center">${V.formatDate(hon.data_vencimento)}</td><td class="text-right">${V.formatCurrency(hon.parcela_decimo.valor)}</td></tr>` : ''}
+              ${hon.parcela_decimo ? `<tr><td class="py-1 font-bold">${V.escapeHtml(hon.parcela_decimo.descricao)}</td><td class="text-center">${V.escapeHtml(hon.competencia)}</td><td class="text-center">${V.formatDate(hon.data_vencimento)}</td><td class="text-right">${V.formatCurrency(hon.parcela_decimo.valor)}</td></tr>` : ''}
               ${Number(hon.servicos_extras) > 0 ? `
                 <tr>
-                  <td class="py-1.5 text-slate-700">(+) Serviços Extras / Taxas / Solicitações Avulsas no Mês</td>
-                  <td class="py-1.5 text-center">${hon.competencia}</td>
-                  <td class="py-1.5 text-center">${V.formatDate(hon.data_vencimento)}</td>
-                  <td class="py-1.5 text-right font-semibold text-indigo-700">+ ${V.formatCurrency(hon.servicos_extras)}</td>
+                  <td class="py-1 text-slate-700">(+) Serviços Extras / Taxas / Solicitações Avulsas no Mês</td>
+                  <td class="py-1 text-center">${hon.competencia}</td>
+                  <td class="py-1 text-center">${V.formatDate(hon.data_vencimento)}</td>
+                  <td class="py-1 text-right font-semibold text-indigo-700">+ ${V.formatCurrency(hon.servicos_extras)}</td>
                 </tr>
               ` : ''}
               ${Number(hon.desconto) > 0 ? `
                 <tr>
-                  <td class="py-1.5 text-slate-700">(-) Desconto Concedido na Competência</td>
-                  <td class="py-1.5 text-center">${hon.competencia}</td>
-                  <td class="py-1.5 text-center">—</td>
-                  <td class="py-1.5 text-right font-semibold text-emerald-700">- ${V.formatCurrency(hon.desconto)}</td>
+                  <td class="py-1 text-slate-700">(-) Desconto Concedido na Competência</td>
+                  <td class="py-1 text-center">${hon.competencia}</td>
+                  <td class="py-1 text-center">—</td>
+                  <td class="py-1 text-right font-semibold text-emerald-700">- ${V.formatCurrency(hon.desconto)}</td>
                 </tr>
               ` : ''}
               ${Number(hon.valor_pago) > 0 && Number(hon.saldo_aberto) > 0 ? `
                 <tr>
-                  <td class="py-1.5 text-emerald-800 font-medium">(-) Pagamentos Parciais Recebidos (${pags.map(p => `${V.formatDate(p.data_pagamento)}: ${V.formatCurrency(p.valor)}`).join('; ')})</td>
-                  <td class="py-1.5 text-center">${hon.competencia}</td>
-                  <td class="py-1.5 text-center">Abatido</td>
-                  <td class="py-1.5 text-right font-bold text-emerald-700">- ${V.formatCurrency(hon.valor_pago)}</td>
+                  <td class="py-1 text-emerald-800 font-medium">(-) Pagamentos Parciais Recebidos (${pags.map(p => `${V.formatDate(p.data_pagamento)}: ${V.formatCurrency(p.valor)}`).join('; ')})</td>
+                  <td class="py-1 text-center">${hon.competencia}</td>
+                  <td class="py-1 text-center">Abatido</td>
+                  <td class="py-1 text-right font-bold text-emerald-700">- ${V.formatCurrency(hon.valor_pago)}</td>
                 </tr>
               ` : ''}
             </tbody>
             <tfoot>
-              <tr class="border-t-2 border-slate-800 bg-slate-50 font-extrabold text-xs">
-                <td colspan="3" class="py-1.5 px-2 text-right uppercase">Valor Total Líquido a Pagar até ${V.formatDate(hon.data_vencimento)}:</td>
-                <td class="py-1.5 px-2 text-right text-sm text-slate-900">${V.formatCurrency(valorCobrar)}</td>
+              <tr class="border-t-2 border-slate-800 bg-slate-50 font-extrabold text-[11px]">
+                <td colspan="3" class="py-1 px-2 text-right uppercase">Valor Total Líquido a Pagar até ${V.formatDate(hon.data_vencimento)}:</td>
+                <td class="py-1 px-2 text-right text-xs text-slate-900">${V.formatCurrency(valorCobrar)}</td>
               </tr>
             </tfoot>
           </table>
-          ${observacoes ? `<div class="mt-1 text-[10px] text-slate-600"><strong>Observações:</strong> ${V.escapeHtml(observacoes)}</div>` : ''}
+          ${observacoes ? `<div class="mt-0.5 text-[9.5px] text-slate-600 truncate" title="${V.escapeHtml(observacoes)}"><strong>Observações:</strong> ${V.escapeHtml(observacoes)}</div>` : ''}
         </div>
 
-        <div class="mt-2.5 px-3.5 py-2.5 rounded-lg bg-emerald-50 border border-emerald-600 flex items-center justify-between gap-3">
-          <div class="flex items-center gap-3">
+        <div class="mt-2 px-3 py-1.5 rounded-lg bg-emerald-50 border border-emerald-600 flex items-center justify-between gap-2.5">
+          <div class="flex items-center gap-2.5 min-w-0">
             <!-- Espaço e Imagem do QR Code PIX Oficial do Escritório -->
-            <div class="w-24 h-24 bg-white p-1 rounded-lg border border-emerald-400 flex flex-col items-center justify-center shrink-0 shadow-xs overflow-hidden">
+            <div class="w-[74px] h-[74px] bg-white p-1 rounded-lg border border-emerald-400 flex flex-col items-center justify-center shrink-0 shadow-xs overflow-hidden">
               ${qrImageSrc ? `
-                <img src="${qrImageSrc}" style="image-rendering:crisp-edges;image-rendering:pixelated;" class="w-20 h-20 object-contain" alt="QR Code PIX Oficial" />
-                <span class="text-[7px] font-extrabold text-emerald-900 tracking-tighter uppercase mt-0.5">PIX OFICIAL</span>
+                <img src="${qrImageSrc}" style="image-rendering:crisp-edges;image-rendering:pixelated;" class="w-14 h-14 object-contain" alt="QR Code PIX Oficial" />
+                <span class="text-[6.5px] font-extrabold text-emerald-900 tracking-tighter uppercase mt-0.5">PIX OFICIAL</span>
               ` : `
-                <span class="text-xs text-center">QR Code não cadastrado</span>
+                <span class="text-[9px] text-center leading-tight">QR Code não cadastrado</span>
               `}
             </div>
-            <div class="space-y-0.5">
-              <div class="text-[10px] font-extrabold uppercase text-emerald-900">
+            <div class="space-y-0.5 min-w-0">
+              <div class="text-[9.5px] font-extrabold uppercase text-emerald-900 leading-tight">
                 💠 PAGAMENTO EXCLUSIVO VIA CHAVE PIX (QR CODE OU CHAVE ${contaPix.tipo_chave || 'CNPJ'})
               </div>
-              <div class="text-xs font-bold text-slate-900">
-                Chave PIX (${contaPix.tipo_chave || 'CNPJ'}): <span class="font-mono text-sm bg-white px-2 py-0.5 rounded border border-emerald-400 text-emerald-900 font-extrabold">${V.escapeHtml(contaPix.chave_pix || 'Não cadastrada')}</span>
-                <span class="text-[10px] text-emerald-800 font-semibold ml-1">(${contaPix.nome || 'Conta Oficial'})</span>
+              <div class="text-[11px] font-bold text-slate-900 leading-tight">
+                Chave PIX (${contaPix.tipo_chave || 'CNPJ'}): <span class="font-mono text-xs bg-white px-1.5 py-0.5 rounded border border-emerald-400 text-emerald-900 font-extrabold">${V.escapeHtml(contaPix.chave_pix || 'Não cadastrada')}</span>
+                <span class="text-[9.5px] text-emerald-800 font-semibold ml-1">(${contaPix.nome || 'Conta Oficial'})</span>
               </div>
-              <div class="text-[11px] text-slate-700">
+              <div class="text-[10px] text-slate-700 leading-tight truncate">
                 <strong>Favorecido:</strong> ${V.escapeHtml(contaPix.favorecido || '')} • <strong>Instituição:</strong> ${V.escapeHtml(contaPix.banco || '')}
               </div>
-              <div class="text-[10px] text-slate-600">${esc.mensagem_recibo}</div>
+              <div class="text-[9.5px] text-slate-600 leading-tight truncate">${esc.mensagem_recibo}</div>
             </div>
           </div>
-          <div class="text-right shrink-0 border-l border-emerald-300 pl-3">
-            <div class="text-[9px] font-bold uppercase text-emerald-800">Transferência PIX</div>
-            <div class="text-base font-extrabold text-emerald-900">${V.formatCurrency(valorCobrar)}</div>
-            <div class="text-[10px] text-slate-600">Venc.: ${V.formatDate(hon.data_vencimento)}</div>
+          <div class="text-right shrink-0 border-l border-emerald-300 pl-2.5">
+            <div class="text-[8.5px] font-bold uppercase text-emerald-800">Transferência PIX</div>
+            <div class="text-sm font-extrabold text-emerald-900">${V.formatCurrency(valorCobrar)}</div>
+            <div class="text-[9.5px] text-slate-600">Venc.: ${V.formatDate(hon.data_vencimento)}</div>
           </div>
         </div>
+        </div>
 
-        <div class="mt-2.5 pt-2 border-t border-dashed border-slate-400 flex items-end justify-between gap-4 text-[10px] text-slate-600">
-          <div>
-            Recebi(emos) o recibo de cobrança ref. à competência <strong>${V.escapeHtml(compExibicao)}</strong> (Venc. <strong>${V.formatDate(hon.data_vencimento)}</strong>).
+        <!-- PARTE DESTACÁVEL: PAGAMENTO EM DINHEIRO NO ESCRITÓRIO (VIA DO ESCRITÓRIO + VIA DO CLIENTE) -->
+        <div class="mt-2 pt-1.5 border-t-2 border-dashed border-slate-500">
+          <div class="flex items-center justify-between text-[8px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+            <span>✂ Canhoto Destacável — Pagamento em Dinheiro no Escritório</span>
+            <span>Recibo Nº ${numeroRecibo} • Comp. ${V.escapeHtml(compExibicao)}</span>
           </div>
-          <div class="flex gap-4 shrink-0">
-            <div>Data: ____/____/______</div>
-            <div>Assinatura: ______________________________________</div>
+          <div class="grid grid-cols-2 gap-2 text-[9px] text-slate-700">
+            <div class="border border-slate-400 rounded-md p-1.5 bg-slate-50/70 space-y-0.5">
+              <div class="flex items-center justify-between font-extrabold text-slate-900 border-b border-slate-300 pb-0.5">
+                <span class="uppercase text-[8.5px]">Via do Escritório (Dinheiro)</span>
+                <span>${V.formatCurrency(valorCobrar)}</span>
+              </div>
+              <div class="truncate"><strong>Cliente:</strong> ${V.escapeHtml(nomeTomador)}</div>
+              <div class="flex items-center justify-between gap-2 pt-1">
+                <span>Recebido: ___/___/_____</span>
+                <span class="truncate">Assin. Cliente: ____________________</span>
+              </div>
+            </div>
+            <div class="border border-slate-400 rounded-md p-1.5 bg-white space-y-0.5">
+              <div class="flex items-center justify-between font-extrabold text-slate-900 border-b border-slate-300 pb-0.5">
+                <span class="uppercase text-[8.5px]">Via do Cliente (Comprovante)</span>
+                <span>${V.formatCurrency(valorCobrar)}</span>
+              </div>
+              <div class="truncate"><strong>Cliente:</strong> ${V.escapeHtml(nomeTomador)}</div>
+              <div class="flex items-center justify-between gap-2 pt-1">
+                <span>Pago em: ___/___/_____</span>
+                <span class="truncate">Assin. Escritório: _________________</span>
+              </div>
+            </div>
           </div>
         </div>
       </div>
