@@ -1086,12 +1086,26 @@ window.ZGestorReports = {
   // RELATÓRIO PARA EMISSÃO DE NOTA FISCAL DE SERVIÇOS (NFS-e)
   // Separa claramente: 1) Conta Principal (Base NFS-e) | 2) Dinheiro | 3) Outras Contas
   // ===========================================================================
-  emitirRelatorioNFSe(competencia) {
+  emitirRelatorioNFSe(competencia, ordemEmissao = 'PADRAO') {
     const db = window.zgestorDB;
     const V = window.ZGestorViews;
     const esc = db.getEscritorioConfig();
 
     const dados = db.obterDadosRelatorioNFSe(competencia, { agruparPorCliente: false });
+
+    const ordenarGrupo = (itens = []) => {
+      if (ordemEmissao !== 'DATA_PAGAMENTO_ASC' && ordemEmissao !== 'DATA_PAGAMENTO_DESC') return itens;
+      const dir = ordemEmissao === 'DATA_PAGAMENTO_DESC' ? -1 : 1;
+      return [...itens].sort((a, b) => {
+        const da = String(a.data_pagamento || '');
+        const dbv = String(b.data_pagamento || '');
+        if (da !== dbv) return da.localeCompare(dbv) * dir;
+        return String(a.nome_tomador || '').localeCompare(String(b.nome_tomador || ''), 'pt-BR', { sensitivity: 'base' });
+      });
+    };
+    dados.contaPrincipal = ordenarGrupo(dados.contaPrincipal);
+    dados.dinheiro = ordenarGrupo(dados.dinheiro);
+    dados.outrasContas = ordenarGrupo(dados.outrasContas);
 
     if (dados.totais.qtdGeral === 0) {
       window.ZGestorApp.showToast(`Nenhum pagamento baixado encontrado na competência ${competencia} para conferência e emissão de NFS-e.`, 'info');
@@ -1152,7 +1166,7 @@ window.ZGestorReports = {
       <div class="print-sheet p-6 space-y-5">
         ${this.cabecalhoPadraoRelatorio(
           `Relatório de Recebimentos p/ Emissão de NFS-e — Competência ${competencia}`,
-          `Separação oficial por canal de recebimento: Conta Principal (Emitir NFS-e) • Dinheiro • Outras Contas`
+          `Separação oficial por canal de recebimento: Conta Principal (Emitir NFS-e) • Dinheiro • Outras Contas${ordemEmissao === 'DATA_PAGAMENTO_ASC' ? ' • Ordem de Pagamento (Mais antigo → recente)' : ordemEmissao === 'DATA_PAGAMENTO_DESC' ? ' • Ordem de Pagamento (Mais recente → antigo)' : ''}`
         )}
 
         <!-- KPIs Resumo Separados -->

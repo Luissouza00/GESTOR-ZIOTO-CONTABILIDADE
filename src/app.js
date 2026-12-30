@@ -1143,7 +1143,7 @@ window.ZGestorApp = {
     const toggleBtnEl = document.getElementById('sidebar-toggle-btn');
     const versionEl = document.getElementById('sidebar-system-version');
     const versionCollapsedEl = document.getElementById('sidebar-collapsed-version');
-    const versaoAtual = window.ZGESTOR_VERSION || 'v1.5.35';
+    const versaoAtual = window.ZGESTOR_VERSION || 'v1.5.36';
 
     if (versionEl) versionEl.textContent = versaoAtual;
     if (versionCollapsedEl) {
@@ -1608,7 +1608,7 @@ window.ZGestorApp = {
             <span>${this.state.temaEscuro ? '☀️ Modo Claro' : '🌙 Modo Escuro'}</span>
           </button>
           <span class="hidden lg:inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-100 text-slate-600 border border-slate-200 font-mono font-bold text-[10.5px]" title="Versão ativa do ZGestor">
-            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> ${window.ZGESTOR_VERSION || 'v1.5.35'}
+            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> ${window.ZGESTOR_VERSION || 'v1.5.36'}
           </span>
         </div>
 
@@ -6009,7 +6009,7 @@ window.ZGestorApp = {
 
   async importarPDFCadastro(modulo) {
     try {
-      const { abrirImportacao } = await import('./lib/importarDocumento.mjs?v=1.5.35');
+      const { abrirImportacao } = await import('./lib/importarDocumento.mjs?v=1.5.36');
       abrirImportacao(modulo);
     } catch (err) {
       this.showToast('Não foi possível abrir o leitor de PDFs. Recarregue a página e tente novamente.', 'error');
@@ -12263,7 +12263,8 @@ Elabore um Plano de Ação Executivo com 3 prioridades operacionais imediatas e 
       competencia: comp,
       abaAtiva: 'CONTA_PRINCIPAL',
       agruparPorCliente: true,
-      somenteDigitosDoc: false
+      somenteDigitosDoc: false,
+      ordemEmissao: 'PADRAO'
     };
     this._renderModalRelatorioNFSe();
   },
@@ -12450,7 +12451,19 @@ Elabore um Plano de Ação Executivo com 3 prioridades operacionais imediatas e 
                 <span>CNPJ / CPF apenas números</span>
               </label>
             </div>
-            <span class="text-[11px] font-bold text-emerald-800">Colunas da Planilha: CNPJ / CPF • Nome • Valor</span>
+            <div class="flex flex-wrap items-center gap-3">
+              <label class="inline-flex items-center gap-1.5 font-semibold text-slate-700">
+                <span>Ordenação do Relatório PDF:</span>
+                <select
+                  onchange="ZGestorApp.setOpcaoModalNFSe('ordemEmissao', this.value)"
+                  class="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-bold text-slate-800 cursor-pointer">
+                  <option value="PADRAO" ${(st.ordemEmissao || 'PADRAO') === 'PADRAO' ? 'selected' : ''}>Padrão</option>
+                  <option value="DATA_PAGAMENTO_ASC" ${st.ordemEmissao === 'DATA_PAGAMENTO_ASC' ? 'selected' : ''}>Ordem de Pagamento (Mais antigo → recente)</option>
+                  <option value="DATA_PAGAMENTO_DESC" ${st.ordemEmissao === 'DATA_PAGAMENTO_DESC' ? 'selected' : ''}>Ordem de Pagamento (Mais recente → antigo)</option>
+                </select>
+              </label>
+              <span class="text-[11px] font-bold text-emerald-800">Colunas da Planilha: CNPJ / CPF • Nome • Valor</span>
+            </div>
           </div>
 
           <!-- Tabela da Aba Selecionada -->
@@ -12467,7 +12480,7 @@ Elabore um Plano de Ação Executivo com 3 prioridades operacionais imediatas e 
             <div class="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onclick="ZGestorReports.emitirRelatorioNFSe('${escapeHtml(st.competencia)}')"
+                onclick="ZGestorReports.emitirRelatorioNFSe('${escapeHtml(st.competencia)}', '${escapeHtml(st.ordemEmissao || 'PADRAO')}')"
                 class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-900 text-white font-bold text-xs flex items-center gap-1.5 shadow-xs cursor-pointer">
                 <span>🖨️ Imprimir Relatório Separado (PDF)</span>
               </button>
