@@ -6237,6 +6237,24 @@
       return novo;
     }
 
+    obterSituacaoDecimoTerceiroEmpresa(empresaId, ano) {
+      const anoNum = parseInt(ano, 10) || 2026;
+      const itens = (this.data.honorarios || [])
+        .filter(h => h && h.empresa_id === empresaId)
+        .map(h => h.parcela_decimo || (h.tipo_lancamento === 'DECIMO_TERCEIRO' ? h : null))
+        .filter(item => item && Number(item.ano_13) === anoNum);
+      const temParcelaUnica = itens.some(item => Number(item.total_parcelas_13) === 1);
+      const temParcela1 = itens.some(item => Number(item.total_parcelas_13) !== 1 && Number(item.parcela_13) === 1);
+      const temParcela2 = itens.some(item => Number(item.total_parcelas_13) !== 1 && Number(item.parcela_13) === 2);
+      return {
+        ano: anoNum,
+        temParcelaUnica,
+        temParcela1,
+        temParcela2,
+        itens
+      };
+    }
+
     gerarHonorariosDecimoTerceiro(opcoes = {}) {
       if (!this.canAccessModule('honorarios')) {
         throw new Error('Política de Segurança (RLS): Apenas Administradores ou Financeiro podem lançar o 13º Honorário.');
@@ -6284,11 +6302,17 @@
         const anteriores = this.data.honorarios.filter(h => h.empresa_id === emp.id)
           .map(h => h.parcela_decimo || (h.tipo_lancamento === 'DECIMO_TERCEIRO' ? h : null))
           .filter(item => item && Number(item.ano_13) === ano);
+        const temParcelaUnicaAnt = anteriores.some(item => Number(item.total_parcelas_13) === 1);
+        const temParcela1Ant = anteriores.some(item => Number(item.total_parcelas_13) !== 1 && Number(item.parcela_13) === 1);
         const primeira = Math.round(total / 2);
+        let gerouPrimeiraAgora = false;
         for (const numero of [1, 2]) {
           if (numero === 2 && (unica || modoParcelas === 'SOMENTE_1_DEZ')) continue;
           if (numero === 1 && modoParcelas === 'SOMENTE_2_JAN') continue;
-          if (anteriores.some(item => unica || Number(item.total_parcelas_13) === 1 || Number(item.parcela_13) === numero)) {
+          if (temParcelaUnicaAnt || anteriores.some(item => unica || Number(item.total_parcelas_13) === 1 || Number(item.parcela_13) === numero)) {
+            ignoradas++; continue;
+          }
+          if (numero === 2 && modoParcelas === 'SOMENTE_2_JAN' && !temParcela1Ant && !gerouPrimeiraAgora && !opcoes.permitirSegundaSemPrimeira) {
             ignoradas++; continue;
           }
           const competencia = numero === 1 ? compParcela1 : compParcela2;
@@ -6311,7 +6335,12 @@
             valor: (unica ? total : numero === 1 ? primeira : total - primeira) / 100
           };
           this.recalcularHonorario(mensal.id, false);
-          if (numero === 1) criadas1++; else criadas2++;
+          if (numero === 1) {
+            criadas1++;
+            gerouPrimeiraAgora = true;
+          } else {
+            criadas2++;
+          }
         }
       }
 
@@ -6376,6 +6405,30 @@
       this.registrarLog('EXCLUSAO_HONORARIOS_LOTE', 'Honorários', itens.length + ' lançamento(s) excluído(s) da competência ' + competencia);
       this.saveLocalData();
       return itens.length;
+    }
+
+    excluirParcelaDecimoHonorario(honorarioId) {
+      if (!this.canAccessModule('honorarios')) {
+        throw new Error('Apenas Administradores ou Financeiro podem remover o 13º Honorário.');
+      }
+      const hon = this.data.honorarios.find(h => h.id === honorarioId);
+      if (!hon) return false;
+      if (Number(hon.valor_pago || 0) > 0) {
+        throw new Error('Estorne os pagamentos registrados antes de remover o valor do 13º deste lançamento.');
+      }
+      if (hon.parcela_decimo) {
+        const descRemovida = hon.parcela_decimo.descricao || '13º HONORÁRIO';
+        delete hon.parcela_decimo;
+        this.recalcularHonorario(hon.id, false);
+        this._honMutVersion = (this._honMutVersion || 0) + 1;
+        this.saveLocalData();
+        this.registrarLog('EXCLUSAO_PARCELA_13', 'Honorários', `Removido somente "${descRemovida}" do honorário (${hon.competencia}).`);
+        return true;
+      }
+      if (hon.tipo_lancamento === 'DECIMO_TERCEIRO') {
+        return this.excluirHonorarioLancamento(honorarioId);
+      }
+      return false;
     }
 
     excluirHonorarioLancamento(honorarioId) {

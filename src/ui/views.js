@@ -5936,12 +5936,30 @@ window.ZGestorViews = {
                         ${emp ? this.renderBadgePreferenciaEnvio(emp, comp, true) : (h.contato_cliente && db.ehOperadorInterno && db.ehOperadorInterno() ? `<span class="text-[10px] text-slate-600 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded font-medium">Contato: ${this.escapeHtml(h.contato_cliente)}</span>` : '')}
                       </div>
                       ${h.observacoes ? `<div class="text-[10px] text-slate-500 mt-0.5 italic">"${this.escapeHtml(h.observacoes)}"</div>` : ''}
+                      ${comp.startsWith('12/') && h.empresa_id && !h.cliente_avulso && db.obterSituacaoDecimoTerceiroEmpresa ? (() => {
+                        const anoDec = parseInt(comp.split('/')[1], 10) || 2026;
+                        const sit13 = db.obterSituacaoDecimoTerceiroEmpresa(h.empresa_id, anoDec);
+                        if (sit13.temParcelaUnica) {
+                          return `<div class="mt-1"><span class="inline-block px-1.5 py-0.5 rounded bg-purple-100 text-purple-900 border border-purple-300 text-[10px] font-bold">🎄 13º: Parcela Única já gerada (11/${anoDec})</span></div>`;
+                        }
+                        if (sit13.temParcela1) {
+                          return `<div class="mt-1"><span class="inline-block px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-900 border border-emerald-300 text-[10px] font-bold">🎄 1ª Parc. 13º gerada em 11/${anoDec}</span></div>`;
+                        }
+                        return `<div class="mt-1"><span class="inline-block px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200 text-[10px] font-semibold">🎄 Sem 1ª Parc. 13º em 11/${anoDec}</span></div>`;
+                      })() : ''}
                     </td>
                     <td class="py-3 px-2.5">
                       ${h.avulso_transportado && Number(h.valor_mensal || 0) === 0 ? `
                         <span class="inline-block px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-bold">Transp. Avulso</span>
                       ` : `<div class="font-bold text-slate-800">${this.formatCurrency(h.valor_mensal)}</div>`}
-                      ${h.parcela_decimo ? `<div class="text-[11px]">${this.escapeHtml(h.parcela_decimo.descricao)}: ${this.formatCurrency(h.parcela_decimo.valor)}</div>` : ''}
+                      ${h.parcela_decimo ? `
+                        <div class="text-[11px] flex items-center flex-wrap gap-1 mt-0.5">
+                          <span>${this.escapeHtml(h.parcela_decimo.descricao)}: <strong>${this.formatCurrency(h.parcela_decimo.valor)}</strong></span>
+                          ${Number(h.valor_pago || 0) <= 0 ? `
+                            <button type="button" onclick="ZGestorApp.excluirSomenteDecimoTerceiro('${h.id}')" class="px-1.5 py-0.2 rounded bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[10px] font-bold cursor-pointer" title="Excluir somente o valor do 13º mantendo o mensal">× Excluir 13º</button>
+                          ` : ''}
+                        </div>
+                      ` : ''}
                       ${Number(h.servicos_extras) > 0 ? `<div class="text-[11px] text-indigo-700">+ ${this.formatCurrency(h.servicos_extras)} extra</div>` : ''}
                       ${Number(h.desconto) > 0 ? `<div class="text-[11px] text-amber-700">- ${this.formatCurrency(h.desconto)} desc.</div>` : ''}
                     </td>
@@ -6577,7 +6595,7 @@ window.ZGestorViews = {
           <div class="zg-auth-footer mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-400">
             <span>ZGestor Enterprise PWA</span>
             <span class="zg-auth-version inline-flex items-center gap-1 font-mono font-semibold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
-              <span class="zg-auth-dot w-1.5 h-1.5 rounded-full bg-emerald-500" style="width:6px;height:6px;"></span> ${window.ZGESTOR_VERSION || 'v1.5.36'}
+              <span class="zg-auth-dot w-1.5 h-1.5 rounded-full bg-emerald-500" style="width:6px;height:6px;"></span> ${window.ZGESTOR_VERSION || 'v1.5.37'}
             </span>
           </div>
         </div>
