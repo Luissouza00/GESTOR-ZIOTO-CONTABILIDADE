@@ -1143,7 +1143,7 @@ window.ZGestorApp = {
     const toggleBtnEl = document.getElementById('sidebar-toggle-btn');
     const versionEl = document.getElementById('sidebar-system-version');
     const versionCollapsedEl = document.getElementById('sidebar-collapsed-version');
-    const versaoAtual = window.ZGESTOR_VERSION || 'v1.5.36';
+    const versaoAtual = window.ZGESTOR_VERSION || 'v1.5.37';
 
     if (versionEl) versionEl.textContent = versaoAtual;
     if (versionCollapsedEl) {
@@ -1608,7 +1608,7 @@ window.ZGestorApp = {
             <span>${this.state.temaEscuro ? '☀️ Modo Claro' : '🌙 Modo Escuro'}</span>
           </button>
           <span class="hidden lg:inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-100 text-slate-600 border border-slate-200 font-mono font-bold text-[10.5px]" title="Versão ativa do ZGestor">
-            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> ${window.ZGESTOR_VERSION || 'v1.5.36'}
+            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> ${window.ZGESTOR_VERSION || 'v1.5.37'}
           </span>
         </div>
 
@@ -6009,7 +6009,7 @@ window.ZGestorApp = {
 
   async importarPDFCadastro(modulo) {
     try {
-      const { abrirImportacao } = await import('./lib/importarDocumento.mjs?v=1.5.36');
+      const { abrirImportacao } = await import('./lib/importarDocumento.mjs?v=1.5.37');
       abrirImportacao(modulo);
     } catch (err) {
       this.showToast('Não foi possível abrir o leitor de PDFs. Recarregue a página e tente novamente.', 'error');
@@ -8684,7 +8684,7 @@ window.ZGestorApp = {
               </div>
               <div class="sm:col-span-2">
                 <label class="block font-bold text-rose-950 mb-1">Parcelas a Lançar *</label>
-                <select id="f-13-modo" class="w-full rounded-xl border border-rose-300 px-3 py-2 bg-white font-bold text-slate-900">
+                <select id="f-13-modo" onchange="ZGestorApp.aoMudarModoModal13(this.value)" class="w-full rounded-xl border border-rose-300 px-3 py-2 bg-white font-bold text-slate-900">
                   <option value="AMBAS">✅ Ambas: 1ª em Dezembro/${anoBase} (50%) + 2ª em Janeiro/${anoBase + 1} (50%)</option>
                   <option value="SOMENTE_1_DEZ">Somente 1ª Parcela — Vence em Dezembro/${anoBase} (Comp. 11/${anoBase})</option>
                   <option value="SOMENTE_2_JAN">Somente 2ª Parcela — Vence em Janeiro/${anoBase + 1} (Comp. 12/${anoBase})</option>
@@ -8704,6 +8704,7 @@ window.ZGestorApp = {
                 <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
                   <button type="button" onclick="ZGestorApp.selecionarLoteEmpresasModal13('TODAS')" class="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold cursor-pointer">Todas</button>
                   <button type="button" onclick="ZGestorApp.selecionarLoteEmpresasModal13('COM_HON')" class="px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 font-bold cursor-pointer">Todas c/ Valor</button>
+                  <button type="button" onclick="ZGestorApp.selecionarLoteEmpresasModal13('COM_PRIMEIRA')" class="px-2.5 py-1 rounded-lg bg-emerald-100 hover:bg-emerald-200 text-emerald-900 border border-emerald-300 font-bold cursor-pointer">Somente c/ 1ª Parc.</button>
                   <button type="button" onclick="ZGestorApp.selecionarLoteEmpresasModal13('EXCETO_MEI')" class="px-2.5 py-1 rounded-lg bg-purple-50 hover:bg-purple-100 text-purple-800 border border-purple-200 font-bold cursor-pointer">Exceto MEI</button>
                   <button type="button" onclick="ZGestorApp.selecionarLoteEmpresasModal13('NENHUMA')" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 font-semibold cursor-pointer">Limpar</button>
                 </div>
@@ -8731,12 +8732,21 @@ window.ZGestorApp = {
                   const metade = (valM / 2).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
                   const cod = String(emp.codigo_interno || '').replace(/^#+/, '').trim();
                   const textoFiltro = `${cod} ${emp.razao_social || ''} ${emp.nome_fantasia || ''} ${emp.cnpj || ''} ${emp.regime_tributario || ''}`.toLowerCase();
+                  const sit13 = db.obterSituacaoDecimoTerceiroEmpresa ? db.obterSituacaoDecimoTerceiroEmpresa(emp.id, anoBase) : { temParcelaUnica: false, temParcela1: false, temParcela2: false };
+                  const badgeSit13 = sit13.temParcelaUnica
+                    ? '<span class="px-1.5 py-0.2 rounded bg-purple-100 text-purple-900 border border-purple-300 text-[9.5px] font-bold shrink-0">🔒 Única OK</span>'
+                    : sit13.temParcela1 && sit13.temParcela2
+                      ? '<span class="px-1.5 py-0.2 rounded bg-emerald-100 text-emerald-900 border border-emerald-300 text-[9.5px] font-bold shrink-0">1ª e 2ª OK</span>'
+                      : sit13.temParcela1
+                        ? '<span class="px-1.5 py-0.2 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 text-[9.5px] font-bold shrink-0">1ª Parc. OK</span>'
+                        : '<span class="px-1.5 py-0.2 rounded bg-slate-100 text-slate-500 border border-slate-200 text-[9.5px] font-semibold shrink-0">Sem 1ª Parc.</span>';
                   return `
-                    <label data-busca="${escapeHtml(textoFiltro)}" data-regime="${escapeHtml(emp.regime_tributario || '')}" data-val="${valM}" class="item-emp-13 flex items-center justify-between gap-2 px-3 py-2 hover:bg-white cursor-pointer">
+                    <label data-busca="${escapeHtml(textoFiltro)}" data-regime="${escapeHtml(emp.regime_tributario || '')}" data-val="${valM}" data-tem1="${sit13.temParcela1 ? '1' : '0'}" data-unica="${sit13.temParcelaUnica ? '1' : '0'}" class="item-emp-13 flex items-center justify-between gap-2 px-3 py-2 hover:bg-white cursor-pointer">
                       <div class="flex items-center gap-2 min-w-0">
-                        <input type="checkbox" name="chk-emp-13" value="${escapeHtml(emp.id)}" ${valM > 0 ? 'checked' : ''} class="w-4 h-4 rounded text-rose-600" />
+                        <input type="checkbox" name="chk-emp-13" value="${escapeHtml(emp.id)}" ${valM > 0 && !sit13.temParcelaUnica ? 'checked' : ''} class="w-4 h-4 rounded text-rose-600" />
                         <span class="truncate font-semibold text-slate-900">${cod ? `<strong class="font-mono text-indigo-700">${escapeHtml(cod)}</strong> — ` : ''}${escapeHtml(emp.razao_social || emp.nome_fantasia)}</span>
                         <span class="px-1.5 py-0.2 rounded bg-slate-100 text-slate-600 text-[10px] shrink-0">${escapeHtml(emp.regime_tributario || '')}</span>
+                        ${badgeSit13}
                       </div>
                       <div class="text-right shrink-0 font-mono text-[11px]">
                         <span class="font-bold text-slate-800">${valM.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</span>
@@ -8782,11 +8792,36 @@ window.ZGestorApp = {
       if (!chk) return;
       const val = Number(r.getAttribute('data-val') || 0);
       const reg = r.getAttribute('data-regime') || '';
+      const tem1 = r.getAttribute('data-tem1') === '1';
+      const unica = r.getAttribute('data-unica') === '1';
       if (modo === 'NENHUMA') chk.checked = false;
-      else if (modo === 'TODAS') chk.checked = true;
-      else if (modo === 'COM_HON') chk.checked = val > 0;
-      else if (modo === 'EXCETO_MEI') chk.checked = val > 0 && reg !== 'MEI';
+      else if (modo === 'TODAS') chk.checked = !unica;
+      else if (modo === 'COM_HON') chk.checked = val > 0 && !unica;
+      else if (modo === 'COM_PRIMEIRA') chk.checked = tem1 && !unica;
+      else if (modo === 'EXCETO_MEI') chk.checked = val > 0 && reg !== 'MEI' && !unica;
     });
+  },
+
+  aoMudarModoModal13(modo) {
+    if (modo === 'SOMENTE_2_JAN') {
+      this.selecionarLoteEmpresasModal13('COM_PRIMEIRA');
+      this.showToast('Marcadas apenas empresas que tiveram 1ª parcela em Novembro (sem Parcela Única).', 'info');
+    } else if (modo === 'UNICA_DEZ') {
+      this.selecionarLoteEmpresasModal13('COM_HON');
+    }
+  },
+
+  excluirSomenteDecimoTerceiro(honorarioId) {
+    if (!confirm('Deseja excluir SOMENTE o valor do 13º deste lançamento? O honorário mensal será mantido.')) return;
+    try {
+      const ok = window.zgestorDB.excluirParcelaDecimoHonorario(honorarioId);
+      if (ok) {
+        this.showToast('Valor do 13º removido mantendo o honorário mensal.', 'success');
+        this.renderAll();
+      }
+    } catch (err) {
+      this.showToast(err.message, 'error');
+    }
   },
 
   submitHonorario13(e) {

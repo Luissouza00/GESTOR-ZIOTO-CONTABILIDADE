@@ -346,3 +346,50 @@ test('empresa baixada ou contrato encerrado nao gera tarefas nem honorarios a pa
   const honNov = db.gerarHonorariosCompetencia('11/2026', { empresaIds: ['emp-baixa'] });
   assert.equal(honNov, 0);
 });
+
+test('excluir somente 13o mantem mensal; 2a parcela exige 1a parcela e parcela unica bloqueia novas geracoes', () => {
+  const db = createDbFixture();
+  const emp1 = db.data.empresas.find(e => e.id === 'emp-1');
+  if (emp1) emp1.valor_honorario_padrao = 600;
+  const emp2 = db.data.empresas.find(e => e.id === 'emp-2');
+  if (emp2) emp2.valor_honorario_padrao = 500;
+  db.data.empresas.push({
+    id: 'emp-unica',
+    codigo_interno: '500',
+    razao_social: 'EMPRESA UNICA LTDA',
+    nome_fantasia: 'EMPRESA UNICA',
+    cnpj: '55.555.555/0001-55',
+    regime_tributario: 'Simples Nacional',
+    status: 'ATIVA',
+    valor_honorario_padrao: 1000
+  });
+
+  // 1) Gera 1a parcela para emp-1 e parcela unica para emp-unica
+  db.gerarHonorariosDecimoTerceiro({ ano: 2026, empresaIds: ['emp-1'], modoParcelas: 'SOMENTE_1_DEZ' });
+  db.gerarHonorariosDecimoTerceiro({ ano: 2026, empresaIds: ['emp-unica'], modoParcelas: 'UNICA_DEZ' });
+
+  // 2) Tentar gerar 2a parcela para emp-1 (tem 1a), emp-2 (nao tem 1a) e emp-unica (tem unica)
+  const res2 = db.gerarHonorariosDecimoTerceiro({
+    ano: 2026,
+    empresaIds: ['emp-1', 'emp-2', 'emp-unica'],
+    modoParcelas: 'SOMENTE_2_JAN'
+  });
+  assert.equal(res2.criadas2, 1); // Somente emp-1!
+
+  // 3) Tentar gerar parcela unica novamente para emp-unica e bloqueado
+  const resUnicaDup = db.gerarHonorariosDecimoTerceiro({
+    ano: 2026,
+    empresaIds: ['emp-unica'],
+    modoParcelas: 'UNICA_DEZ'
+  });
+  assert.equal(resUnicaDup.criadas1, 0);
+
+  // 4) Excluir somente o 13o do mensal da emp-1 mantem o mensal
+  const honEmp1Nov = db.data.honorarios.find(h => h.empresa_id === 'emp-1' && h.competencia === '11/2026');
+  assert.ok(honEmp1Nov && honEmp1Nov.parcela_decimo);
+  const okDel = db.excluirParcelaDecimoHonorario(honEmp1Nov.id);
+  assert.equal(okDel, true);
+  assert.equal(honEmp1Nov.parcela_decimo, undefined);
+  assert.equal(honEmp1Nov.valor_mensal, 600);
+  assert.equal(honEmp1Nov.saldo_aberto, 600);
+});
